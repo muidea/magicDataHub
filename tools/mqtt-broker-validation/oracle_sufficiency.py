@@ -113,6 +113,10 @@ def validate_ledger(value, catalog=None, mapping=None):
         if oid in seen_mixed or oid not in MIXED_IDS:
             raise InputError(f'invalid or duplicate mixed_qos id: {oid}')
         seen_mixed.add(oid)
+        if entry['applicability'] == 'excluded' and not entry['exclusion_rationale']:
+            raise InputError(f'excluded mixed_qos entry {oid} requires exclusion_rationale')
+        if entry['applicability'] == 'conditional' and not entry['condition']:
+            raise InputError(f'conditional mixed_qos entry {oid} requires condition')
         if f'[{oid}]' not in entry['source_text']:
             raise InputError(f'official marker [{oid}] absent from source_text')
         if hashlib.sha256(entry['source_text'].encode()).hexdigest() != entry['source_sha256']:

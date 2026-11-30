@@ -1,0 +1,558 @@
+{
+  "schema_version": 1,
+  "review_scope": "selected-scope-targeted-evidence-only",
+  "full_conformance_claim": "Partial",
+  "independent_approvals": 1,
+  "reviewer_id": "independent-reviewer-2026-11-30-mqtt-tools",
+  "review_date": "2026-11-30",
+  "independence_statement": "Independent semantic and code-binding re-verification conducted directly against OASIS MQTT 3.1.1 OS, the 6 digest-bound ledger/catalog/lock/adapter artifacts, all parent evidence verifiers, schema/validator updates, and all 190 unit tests on disk, without modifying any repository files.",
+  "bound_digests": {
+    "oracle-sufficiency.json": "4eb88d1a373f4ab738c8edf093681a4ed985954cb059f620428c1a976932cc1c",
+    "normative-map.json": "d51eeaf4b69d83152650ab0a73d4d68728e8cb1b6fda3ec1ac204e2aee0c261d",
+    "upstream-audit.json": "146c07bd43ae880410eaa90358162f0084ec608bb8776622abf08a846d14ab1b",
+    "catalog.json": "15f5de35c676c08e6ea2df558f801bfb056bc292565e0cd38ad4212186c938e0",
+    "upstream.lock.json": "0831fcdd257bac433178a7788edefbe2dcdc3c0bbee3a01564dd709f6a0a624e",
+    "adapters.py": "9c8b2d96c9e2f6bc4ea617e3435e257be4e7efc076e403900fd544c565bf990a"
+  },
+  "selected_id_reviews": [
+    {
+      "id": "MQTT-3.3.1-5",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §3.3.1.3 MUST requirement (store RETAIN=1 application message and its QoS for future subscribers) matches retained.py and retained.check_evidence for QoS 1 initial store/replay. Previous code-binding defects resolved: required_event_kinds now matches retained.py/retained.check_evidence ('connection' added, unused 'application-delivery' removed), and parameter_rationale accurately disclaims non-empty RETAIN=1 overwrite.",
+      "remaining_gaps": [
+        "Bounded to QoS 1, single unique topic, 0.4s quiet window, no process restart/persistence, and no non-empty RETAIN=1 overwrite or QoS 0/2 retained storage checks.",
+        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending."
+      ]
+    },
+    {
+      "id": "MQTT-3.3.1-6",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §3.3.1.3 MUST requirement (send last retained message on new matching subscription) matches retained.py (early/probe subscribers) and retained.check_evidence. required_event_kinds and parameter_rationale now match disk implementation.",
+      "remaining_gaps": [
+        "Only exact topic filter on QoS 1 is covered; wildcard retained replay, QoS 0/2, and persistent storage across restarts remain out of scope.",
+        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending."
+      ]
+    },
+    {
+      "id": "MQTT-3.3.1-8",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §3.3.1.3 MUST requirement (set RETAIN=1 on PUBLISH sent as a result of a new subscription) is verified on raw RX frames in retained.check_evidence (old-replayed and non-retained-preserved phases). required_event_kinds and parameter_rationale now match disk code.",
+      "remaining_gaps": [
+        "Bounded to QoS 1 exact subscription; QoS 0/2 and wildcard subscription retained replay remain out of scope.",
+        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending."
+      ]
+    },
+    {
+      "id": "MQTT-3.3.1-9",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §3.3.1.3 MUST requirement (set RETAIN=0 on PUBLISH sent to an established subscription regardless of inbound RETAIN) is verified on raw RX frames in retained.check_evidence across established subscribers (early/late/post). required_event_kinds and parameter_rationale now match disk code.",
+      "remaining_gaps": [
+        "retained.py verifies RETAIN=0 on live delivery of b'transient-before-delete' (inbound RETAIN=0), b'' (inbound RETAIN=1), and live/post controls (inbound RETAIN=0); live delivery of a non-empty inbound RETAIN=1 message to an already-established subscriber is covered separately in MQTT311-PAHO-001 (scenarios.py).",
+        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending."
+      ]
+    },
+    {
+      "id": "MQTT-3.3.1-10",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §3.3.1.3 MUST requirement (zero-byte RETAIN=1 PUBLISH delivered normally with RETAIN=0 to established subscribers, removes existing retained message, and future subscribers receive none) is verified in retained.check_evidence with 0.4s quiet windows and positive live controls. required_event_kinds and parameter_rationale now match disk code.",
+      "remaining_gaps": [
+        "Bounded 0.4s quiet window does not establish unbounded absence or restart persistence.",
+        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending."
+      ]
+    },
+    {
+      "id": "MQTT-3.3.1-11",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §3.3.1.3 MUST NOT requirement ('A zero byte retained message MUST NOT be stored as a retained message on the Server') is verified via post-delete quiet windows and positive controls in retained.check_evidence. normative_level is now corrected to 'MUST NOT' in oracle-sufficiency.json (with draft schema lock in normative-map.schema.json explicitly documented), required_event_kinds matches retained.py, and parameter_rationale is corrected.",
+      "remaining_gaps": [
+        "normative-map.schema.json keeps normative_level locked to MUST on draft normative-map.json entries until formal normative-map promotion.",
+        "Bounded 0.4s quiet window and QoS 1 only; deleting an already-empty topic or QoS 0/2 zero-byte retained publish without prior retained state is not separately isolated."
+      ]
+    },
+    {
+      "id": "MQTT-3.3.1-12",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §3.3.1.3 MUST NOT requirement ('If the RETAIN flag is 0... MUST NOT store the message and MUST NOT remove or replace any existing retained message') is verified in retained.check_evidence via probe and post subscribers. normative_level is now corrected to 'MUST NOT' in oracle-sufficiency.json, required_event_kinds matches retained.py, and parameter_rationale is corrected.",
+      "remaining_gaps": [
+        "normative-map.schema.json keeps normative_level locked to MUST on draft normative-map.json entries until formal normative-map promotion.",
+        "Bounded 0.4s quiet window and QoS 1 only."
+      ]
+    },
+    {
+      "id": "MQTT-3.1.4-4",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §3.1.4 MUST requirement (acknowledge valid CONNECT with CONNACK return code 0) matches connection.py and connection.check_evidence for the selected anonymous, CleanSession=1, non-empty ClientID, keepAlive=30s (0x001e) profile. Text updated to accurately state fixed keepAlive=30s and local client socket close after TX DISCONNECT.",
+      "remaining_gaps": [
+        "Selected normal path only; malformed CONNECT, duplicate ClientID takeover, auth/TLS/WebSocket, and rejection return codes remain out of scope (Partial)."
+      ]
+    },
+    {
+      "id": "MQTT-3.2.0-1",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §3.2.0 MUST requirement (first packet sent from Server to Client MUST be CONNACK) is verified by connection.check_evidence and test_connection.py. Fixed keepAlive=30s and local client socket close text now match connection.py.",
+      "remaining_gaps": [
+        "Covers clean normal connection only; pipelined post-CONNECT frames and rejection paths remain out of scope (Partial)."
+      ]
+    },
+    {
+      "id": "MQTT-3.2.2-1",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §3.2.2.2 MUST requirement (CleanSession=1 accepted connection MUST set Session Present=0 and return code=0 in CONNACK) is verified from raw TX CONNECT flags (0x02) and RX CONNACK (0x20, 0x00, 0x00) in connection.check_evidence. Fixed keepAlive=30s and local close text now match connection.py.",
+      "remaining_gaps": [
+        "Does not verify CleanSession=1 purging a pre-existing stored session (CleanSession=0 -> CleanSession=1) or non-zero CONNACK Session Present=0 (MQTT-3.2.2-4)."
+      ]
+    },
+    {
+      "id": "MQTT-3.12.4-1",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §3.12.4 MUST requirement (Server MUST send PINGRESP in response to PINGREQ) is verified in connection.check_evidence and test_connection.py (including wrong-PINGRESP calibration mutation). Fixed keepAlive=30s and local close text now match connection.py.",
+      "remaining_gaps": [
+        "KeepAlive timeout expiry (1.5x keepAlive disconnect) and multiple PINGREQ/PINGRESP cycles remain outside this scenario (Partial)."
+      ]
+    },
+    {
+      "id": "MQTT-2.3.1-6",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §2.3.1 MUST requirement (PUBACK, PUBREC, or PUBREL MUST contain the same Packet Identifier as the original PUBLISH) is verified for QoS 2 PUBREC/PUBREL across all 4 branches in qos2_evidence.check_evidence (and alternative_groups FLOW+FANOUT+DUPLEX also verify PUBREC/PUBREL Packet ID matching). parameter_rationale corrected to 4-branch, required_event_kinds aligned with qos2_evidence.py/reporting.py, and remaining_gaps clarifies QoS 1 PUBACK is covered by QoS 1 cases.",
+      "remaining_gaps": [
+        "QoS 1 PUBACK under MQTT-2.3.1-6 is covered by QoS 1 cases (retained, topic_vectors, mixed_qos) rather than MQTT311-QOS2-RECOVER-001.",
+        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending."
+      ]
+    },
+    {
+      "id": "MQTT-3.2.2-2",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §3.2.2.2 MUST requirement ('If the Server has stored Session state, it MUST set Session Present to 1 in the CONNACK packet') is verified across all 4 CleanSession=0 reconnect branches in qos2_evidence.check_evidence. The invalid CleanSession=1 alternative_groups fallback has been removed (verified by test_oracle_sufficiency.py:169-174 keeping MQTT-3.2.2-2 NOT_TESTED when RECOVER-001 is absent), parameter_rationale corrected to 4-branch, and required_event_kinds aligned.",
+      "remaining_gaps": [
+        "Persistent session across broker restart/storage and CleanSession=0 with empty/fresh session (MQTT-3.2.2-3) remain outside this in-memory scenario.",
+        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending."
+      ]
+    },
+    {
+      "id": "MQTT-4.4.0-1",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §4.4 MUST requirement (CleanSession=0 reconnect re-sends unacknowledged QoS>0 PUBLISH and PUBREL using original Packet Identifiers) is verified across all 4 recovery branches in qos2_evidence.check_evidence. The invalid CleanSession=1 alternative_groups fallback has been removed (verified by test_oracle_sufficiency.py:169-174 keeping MQTT-4.4.0-1 NOT_TESTED when RECOVER-001 is absent), parameter_rationale corrected to 4-branch, and required_event_kinds aligned.",
+      "remaining_gaps": [
+        "QoS 1 CleanSession=0 reconnect retransmission and broker crash/restart recovery remain outside MQTT311-QOS2-RECOVER-001.",
+        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending."
+      ]
+    },
+    {
+      "id": "MQTT-3.8.4-1",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §3.8.4 MUST requirement (Server MUST respond to SUBSCRIBE with SUBACK) is verified across 16 vectors in topic_evidence.check_evidence. required_event_kinds now matches topic_evidence.py ('connection' added, unused 'application-delivery' removed) and captured_wire_checks/parameter_rationale accurately refer to '$validation' rather than '$SYS'.",
+      "remaining_gaps": [
+        "Covers single-filter valid QoS 1 SUBSCRIBE only; multi-filter SUBSCRIBE and QoS 0/2 SUBSCRIBE remain outside this case.",
+        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending."
+      ]
+    },
+    {
+      "id": "MQTT-3.8.4-2",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §3.8.4 MUST requirement (SUBACK MUST have the same Packet Identifier as the SUBSCRIBE packet) is verified in topic_evidence.py across all 16 vectors. required_event_kinds and '$validation' descriptions now match disk code.",
+      "remaining_gaps": [
+        "Only Packet ID 9 is exercised across vectors; varied Packet IDs and multi-filter SUBSCRIBE packets remain untested here.",
+        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending."
+      ]
+    },
+    {
+      "id": "MQTT-4.7.2-1",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §4.7.2 MUST NOT requirement (Server MUST NOT match Topic Filters starting with # or + with Topic Names beginning with $) is verified on vectors 6, 7, 8 using '$validation' (plus '$validation/#' positive control). normative_level corrected to 'MUST NOT' in oracle-sufficiency.json, required_event_kinds aligned with topic_evidence.py, and '$validation' vs '$SYS' boundary clarified.",
+      "remaining_gaps": [
+        "normative-map.schema.json keeps normative_level locked to MUST on draft normative-map.json entries until formal promotion.",
+        "Sibling MQTT311-SYS-TOPIC-001 remains reference BLOCKED on Mosquitto default $SYS config (MQTT-T05); SHOULD clause preventing client-to-client $ exchanges is intentionally separate."
+      ]
+    },
+    {
+      "id": "MQTT-4.7.3-4",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §4.7.3 MUST NOT requirement (Server MUST NOT normalize Topic Names/Filters; non-wildcard levels match character for character) is verified on vectors 0, 9, 10, 13, 14. normative_level corrected to 'MUST NOT' in oracle-sufficiency.json, required_event_kinds aligned with topic_evidence.py, and '$validation' vs '$SYS' boundary clarified.",
+      "remaining_gaps": [
+        "normative-map.schema.json keeps normative_level locked to MUST on draft normative-map.json entries until formal promotion.",
+        "Bounded to the 5 selected vectors; broader Unicode normalization forms (NFKC/NFKD) and invalid UTF-8 remain outside this case."
+      ]
+    }
+  ],
+  "compound_atom_reviews": [
+    {
+      "parent_id": "MQTT-4.3.3-1",
+      "key": "unused-id",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches OASIS §4.3.3 Sender item 0 (MUST assign an unused Packet Identifier for a new Application Message). parent_verifier updated to reporting.check_pass (dispatching to qos2_evidence and qos2_flow_evidence), required_assertions/required_event_kinds/test refs now bind both RECOVER-001 and FLOW-001, and parameter_rationale corrected to 4-branch.",
+      "remaining_gaps": [
+        "Larger inflight windows (>2), ID exhaustion, and persistent ID allocation across broker restarts remain unverified.",
+        "Minor descriptive note: captured_wire_checks summarizes RECOVER-001 checks while FLOW-001 wire checks are verified by qos2_flow_evidence.check_evidence."
+      ]
+    },
+    {
+      "parent_id": "MQTT-4.3.3-1",
+      "key": "new-publish-qos2-dup0",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches OASIS §4.3.3 Sender item 1 (MUST send PUBLISH with QoS=2, DUP=0). Verified for initial message in RECOVER-001 and all 3 Broker PUBLISHes in FLOW-001 (qos2_flow_evidence.check_evidence). parent_verifier updated to reporting.check_pass, RECOVER-001+FLOW-001 assertions/events/tests bound, and parameter_rationale explicitly documents the RECOVER-001 initial vs FLOW-001 health DUP=0 split.",
+      "remaining_gaps": [
+        "qos2_evidence.receiver_proof does not independently re-assert DUP=0 on the RECOVER-001 post-recovery health PUBLISH (covered by FLOW-001); Will/Retain QoS 2 publish flags remain outside scope."
+      ]
+    },
+    {
+      "parent_id": "MQTT-4.3.3-1",
+      "key": "publish-unacknowledged",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches OASIS §4.3.3 Sender item 2 (treat PUBLISH as unacknowledged until corresponding PUBREC). parent_verifier updated to reporting.check_pass, RECOVER-001+FLOW-001 assertions/events/tests bound, and parameter_rationale corrected to 4-branch.",
+      "remaining_gaps": [
+        "In-session timeout retransmission without disconnect and persistent unacknowledged queue across broker restart remain untested here."
+      ]
+    },
+    {
+      "parent_id": "MQTT-4.3.3-1",
+      "key": "pubrel-on-pubrec",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches OASIS §4.3.3 Sender item 3 first MUST (send PUBREL when PUBREC is received). parent_verifier updated to reporting.check_pass, RECOVER-001+FLOW-001 assertions/events/tests bound, and parameter_rationale corrected to 4-branch.",
+      "remaining_gaps": [
+        "Wider PUBREC repetition counts and arbitrary interleavings across more than 2 inflight messages remain outside selected scope."
+      ]
+    },
+    {
+      "parent_id": "MQTT-4.3.3-1",
+      "key": "pubrel-original-id",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches OASIS §4.3.3 Sender item 3 second MUST (PUBREL MUST contain same Packet Identifier as original PUBLISH). parent_verifier updated to reporting.check_pass, RECOVER-001+FLOW-001+DUPLEX-001 assertions/events/tests bound, and parameter_rationale corrected to 4-branch.",
+      "remaining_gaps": [
+        "Intersections of simultaneous same-ID duplex traffic with disconnect/crash recovery remain outside black-box generic scenarios."
+      ]
+    },
+    {
+      "parent_id": "MQTT-4.3.3-1",
+      "key": "pubrel-unacknowledged",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches OASIS §4.3.3 Sender item 4 (treat PUBREL as unacknowledged until PUBCOMP). parent_verifier updated to reporting.check_pass, RECOVER-001+FLOW-001 assertions/events/tests bound, and parameter_rationale corrected to 4-branch.",
+      "remaining_gaps": [
+        "Storage/restart durability of unacknowledged PUBREL state remains outside selected in-memory scenario."
+      ]
+    },
+    {
+      "parent_id": "MQTT-4.3.3-1",
+      "key": "no-publish-after-pubrel",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches OASIS §4.3.3 Sender item 5 MUST NOT (MUST NOT re-send PUBLISH once corresponding PUBREL has been sent). parent_verifier updated to reporting.check_pass, RECOVER-001+FLOW-001 assertions/events/tests bound (including test_publish_after_pubrel_and_pubcomp_before_application_cannot_pass), and parameter_rationale explicitly documents the FLOW-001 released-flag guard plus RECOVER-001 AwaitPubComp.",
+      "remaining_gaps": [
+        "Bounded 0.4s observation window cannot prove unbounded absence across arbitrary retry timers; qos2_evidence.receiver_proof itself does not track a released flag."
+      ]
+    },
+    {
+      "parent_id": "MQTT-4.3.3-2",
+      "key": "pubrec-on-publish",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches OASIS §4.3.3 Receiver item 0 (MUST respond with PUBREC containing incoming PUBLISH Packet Identifier). parent_verifier updated to reporting.check_pass, RECOVER-001+FLOW-001+FANOUT-001 assertions/events/tests bound, and parameter_rationale corrected to 4-branch.",
+      "remaining_gaps": [
+        "Wire PUBREC alone does not prove internal durable ownership transfer."
+      ]
+    },
+    {
+      "parent_id": "MQTT-4.3.3-2",
+      "key": "repeat-pubrec",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches OASIS §4.3.3 Receiver item 1 first MUST (acknowledge subsequent same-ID PUBLISH before PUBREL with PUBREC). parent_verifier updated to reporting.check_pass, RECOVER-001+FANOUT-001 assertions/events/tests bound, and parameter_rationale corrected to 4-branch.",
+      "remaining_gaps": [
+        "Limited to pre-PUBREC DUP=1 repeats; broader repeat counts, DUP=0/1 flag variations, and concurrent same-ID repeats remain outside scope."
+      ]
+    },
+    {
+      "parent_id": "MQTT-4.3.3-2",
+      "key": "no-duplicate-onward",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches OASIS §4.3.3 Receiver item 1 MUST NOT (MUST NOT cause duplicate onward deliveries on duplicate PUBLISH before PUBREL). parent_verifier updated to reporting.check_pass, RECOVER-001+FLOW-001+FANOUT-001 assertions/events/tests bound, and parameter_rationale explicitly notes qos2_evidence.receiver_proof complemented by FLOW-001 and FANOUT-001.",
+      "remaining_gaps": [
+        "Method A vs Method B internal timing, >2 subscribers, mixed-QoS fanout, and overlapping subscriptions remain outside this oracle."
+      ]
+    },
+    {
+      "parent_id": "MQTT-4.3.3-2",
+      "key": "pubcomp-on-pubrel",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches OASIS §4.3.3 Receiver item 2 (MUST respond to PUBREL with PUBCOMP containing same Packet Identifier). parent_verifier updated to reporting.check_pass, RECOVER-001+FLOW-001+FANOUT-001+DUPLEX-001 assertions/events/tests bound, and parameter_rationale corrected to 4-branch.",
+      "remaining_gaps": [
+        "PUBREL for an unknown/unseen Packet ID is not tested in these positive-flow scenarios."
+      ]
+    },
+    {
+      "parent_id": "MQTT-4.3.3-2",
+      "key": "id-reuse-is-new",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches OASIS §4.3.3 Receiver item 3 (after sending PUBCOMP, treat subsequent PUBLISH with that Packet Identifier as a new publication). parent_verifier updated to reporting.check_pass, RECOVER-001+FLOW-001+FANOUT-001+DUPLEX-001 assertions/events/tests bound, and parameter_rationale corrected to 4-branch.",
+      "remaining_gaps": [
+        "Only healthy-payload reuse on the same topic/clean or resumed session is exercised; varied topics, flags, and multi-cycle ID wraparound remain."
+      ]
+    }
+  ],
+  "mixed_qos_reviews": [
+    {
+      "id": "MQTT-3.3.5-1",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §3.3.5 MUST requirement (overlapping wildcard subscriptions deliver respecting maximum matching QoS) is now accurately marked applicability='excluded' with explicit exclusion_rationale explaining that single-filter MQTT311-MIXED-QOS-001 rejects count != 1 and overlapping wildcards are isolated in overlap_diagnostic.py (MQTT-T07). Schema, validator, and test_oracle_sufficiency.py:176-180 enforce EXCLUDED status even when all cases pass, preventing false overlap conformance claims.",
+      "remaining_gaps": [
+        "Overlapping wildcard subscription conformance remains excluded until MQTT-T07 reference Mosquitto registration-order discrepancy is resolved and an overlap-capable scenario is bound."
+      ]
+    },
+    {
+      "id": "MQTT-3.8.4-5",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §3.8.4 MUST requirement (SUBACK return code for each Topic Filter/QoS pair showing max granted QoS or failure) accurately matches mixed_qos.py and mixed_qos_evidence.py for single-filter SUBSCRIBE packets, verifying raw RX SUBACK codes and treating 0x80 as Blocked. required_event_kinds now includes 'connection' and source_sha256 matches OASIS §3.8.4 text.",
+      "remaining_gaps": [
+        "Multi-filter batched single SUBSCRIBE packets (multiple Topic Filter/QoS pairs in one packet) are not exercised by the 1-filter-per-row matrix."
+      ]
+    },
+    {
+      "id": "MQTT-3.8.4-6",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "OASIS MQTT 3.1.1 §3.8.4 MUST requirement (outbound Payload Message QoS = min(published QoS, max granted QoS), permitting duplicate delivery for inbound QoS 1 with granted QoS 0) accurately matches mixed_qos.py, mixed_qos_evidence.py, and test_mixed_qos.py. required_event_kinds now includes 'connection' and source_sha256 matches OASIS §3.8.4 text.",
+      "remaining_gaps": [
+        "Bounded 0.4s observation per row; multi-subscriber heterogeneous QoS fanout and overlapping-subscription downgrade interactions remain outside this matrix."
+      ]
+    }
+  ],
+  "internal_obligation_reviews": [
+    {
+      "id": "OBL-311-CONNECTION",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches catalog.json required_cases (MQTT311-CONNECT-001), parent_verifier (connection.check_evidence), required_assertions, required_event_kinds, and test_connection.py positive/negative oracles cleanly.",
+      "remaining_gaps": [
+        "Selected CleanSession=1 anonymous baseline only; auth, TLS, rejection codes, Will, and keepAlive expiry remain unverified."
+      ]
+    },
+    {
+      "id": "OBL-311-QOS1",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches catalog.json required_cases (UPSTREAM-MOSQ-001, UPSTREAM-MOSQ-003, MQTT311-PAHO-001) and parent_verifier (reporting.check_pass). required_event_kinds now includes 'bytes' and 'connection', and remaining_gaps accurately characterizes adapters.py CapturedSocket Python-level raw tx/rx bytes/connection capture without decoded frame events or native wire rebuilder (plus separate paho assertions).",
+      "remaining_gaps": [
+        "No decoded frame-level native parent rebuilder for UPSTREAM-MOSQ-001/003 or MQTT311-PAHO-001; bounded to upstream/paho smoke scope."
+      ]
+    },
+    {
+      "id": "OBL-311-QOS2-RECOVERY",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches catalog.json required_cases (all 8 QoS2 cases) and all 37 required_assertions. parent_verifier updated to reporting.check_pass (dispatching across RECOVER, FLOW, FANOUT, DUPLEX, and UPSTREAM-MOSQ-*), with required_event_kinds and positive/negative test references covering all 5 suites.",
+      "remaining_gaps": [
+        "In-memory connection recovery and clean-session flow/fanout/duplex only; disk persistence, process crash recovery, and unbounded retries remain out of scope."
+      ]
+    },
+    {
+      "id": "OBL-311-RETAIN-DELETE",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches catalog.json required_cases (MQTT311-RETAIN-DELETE-001, UPSTREAM-MOSQ-005) and all 6 required_assertions. parent_verifier updated to reporting.check_pass, required_event_kinds aligned (unused 'application-delivery' removed; 'connection' and upstream-* added), parameter_rationale corrected (dropping unsupported overwrite claim), and test_runner.* added.",
+      "remaining_gaps": [
+        "Bounded 0.4s quiet window (retained.py) and 1s sleep/PING (UPSTREAM-MOSQ-005) at QoS 1/0 only; restart persistence remains out of scope."
+      ]
+    },
+    {
+      "id": "OBL-311-TOPIC-MATCH",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Cleanly partitions catalog.json into required_cases (MQTT311-TOPIC-MATCH-001) and conditional_cases (MQTT311-SYS-TOPIC-001) with applicability='conditional'. required_event_kinds aligned with topic_evidence.py ('connection' added, unused 'application-delivery' removed), and condition/remaining_gaps explicitly document how evaluate_sufficiency() aggregates required_cases while reporting.summarize() includes MQTT311-SYS-TOPIC-001.",
+      "remaining_gaps": [
+        "MQTT-T05 reference Mosquitto $SYS disabled -> MQTT311-SYS-TOPIC-001 remains BLOCKED on reference target without offsetting."
+      ]
+    },
+    {
+      "id": "OBL-311-TOPIC-VALIDATION",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches catalog.json (UPSTREAM-MOSQ-008, UPSTREAM-MOSQ-009), parent_verifier (reporting.check_pass), required_assertions, required_event_kinds (now including 'bytes' and 'connection'), and test_runner.py gate tests.",
+      "remaining_gaps": [
+        "Upstream-harness NUL-byte vectors only; native wire-level verifier and broader malformed UTF-8 / invalid Topic Filter syntax (MQTT-4.7.1-2/-3, empty filters, lone surrogates) remain unverified."
+      ]
+    },
+    {
+      "id": "OBL-311-SESSION",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches catalog.json (UPSTREAM-MOSQ-010), parent_verifier (reporting.check_pass), required_assertions, and required_event_kinds (now including 'bytes' and 'connection'). allowed_variants corrected to accurately describe CleanSession=0 reconnect subscription recovery.",
+      "remaining_gaps": [
+        "Full session-state lifecycle (QoS 1/2 queued message recovery, CleanSession=1 purge of prior session, active duplicate-ClientID takeover) remains outside this single upstream script."
+      ]
+    },
+    {
+      "id": "OBL-311-WILL",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches catalog.json (UPSTREAM-MOSQ-011, UPSTREAM-MOSQ-012), parent_verifier (reporting.check_pass), required_assertions, and required_event_kinds (now including 'bytes' and 'connection'). remaining_gaps corrected to state explicitly that 07-will-qos0.py tests unexpected TCP close only and does NOT check clean DISCONNECT Will suppression, keepalive expiry, QoS 1/2 Will, or Retained Will.",
+      "remaining_gaps": [
+        "Native wire-level Will matrix (clean DISCONNECT Will suppression, keepalive expiry, QoS 1/2 Will, Will Retain) remains unimplemented."
+      ]
+    },
+    {
+      "id": "OBL-311-QOS-NEGOTIATION",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Matches catalog.json (MQTT311-MIXED-QOS-001), parent_verifier (mixed_qos_evidence.check_evidence), required_assertions, required_event_kinds (now including 'connection'), and test_mixed_qos.py positive/negative oracles for the 9-row independent subscriber matrix.",
+      "remaining_gaps": [
+        "Overlapping wildcard subscriptions (MQTT-3.3.5-1) remain excluded due to MQTT-T07 reference discrepancy."
+      ]
+    }
+  ],
+  "upstream_asset_reviews": [
+    {
+      "id": "UPSTREAM-MOSQ-001",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned Mosquitto v2.0.22 (766fa2c5a9be) 03-publish-qos1.py with proto_ver=4. Reuse grade B accurately reflects adapters.py AST extraction of do_test + outer lifecycle/CapturedSocket bytes capture; EPL-2.0/EDL-1.0 root license observation, locked helper dependencies, and evidence limit (PUBACK for client-selected ID only, no subscriber delivery/retry) are accurate.",
+      "remaining_gaps": [
+        "No subscriber delivery, retransmission, or duplicate proof; fixed Packet ID=19 and upstream bounded timing assumptions retained."
+      ]
+    },
+    {
+      "id": "UPSTREAM-MOSQ-002",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned 03-publish-qos2.py (proto_ver=4). Grade B, EPL-2.0/EDL-1.0 observation, locked helper dependencies, and evidence limits (normal 4-step PUBLISH/PUBREC/PUBREL/PUBCOMP handshake with mid=312; no interruption or exactly-once application delivery) are accurate.",
+      "remaining_gaps": [
+        "No reconnect recovery, subscriber delivery, or duplicate-suppression proof."
+      ]
+    },
+    {
+      "id": "UPSTREAM-MOSQ-003",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned 02-subpub-qos1.py (proto_ver=4). Grade B, license, dependencies, and limits (fixed downlink Packet ID=1, receive_unordered accepting two ACK/PUBLISH orderings, no retry proof) accurately match adapters.py and upstream source.",
+      "remaining_gaps": [
+        "Broker-specific downlink Packet ID=1 assumption; no QoS 1 retry/DUP proof."
+      ]
+    },
+    {
+      "id": "UPSTREAM-MOSQ-004",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned 02-subpub-qos2.py (proto_ver=4). Grade B, license, dependencies, and limits (fixed downlink Packet ID=1, two ACK/PUBLISH orderings, immediate close after PUBCOMP without duplicate quiet window) are accurate.",
+      "remaining_gaps": [
+        "Fixed downlink Packet ID=1 assumption; no post-PUBCOMP duplicate observation window."
+      ]
+    },
+    {
+      "id": "UPSTREAM-MOSQ-005",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned 04-retain-qos0-clear.py (proto_ver=4). Grade B, license, dependencies, and limits (1s sleep + PING ordering after deletion; bounded upstream evidence rather than unbounded absence or cross-connection causal proof) are accurate.",
+      "remaining_gaps": [
+        "Relies on 1s sleep + PING rather than positive live control + wire-verified quiet window (covered separately by MQTT311-RETAIN-DELETE-001)."
+      ]
+    },
+    {
+      "id": "UPSTREAM-MOSQ-006",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned 03-publish-b2c-disconnect-qos2.py (proto_ver=4). Grade B, license, dependencies, and limits (fixed downlink ID=1, ordering assumptions, upstream comment typo saying QoS1 while packets are QoS2, no crash or application duplicate window) are accurate.",
+      "remaining_gaps": [
+        "Fixed downlink ID=1 and ordering assumptions; complemented by MQTT311-QOS2-RECOVER-001."
+      ]
+    },
+    {
+      "id": "UPSTREAM-MOSQ-007",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned 03-publish-c2b-disconnect-qos2.py (proto_ver=4). Grade B, license, dependencies, and limits accurately flag that the script actually receives PUBREC and pretends it was lost rather than performing a real ACK-cut, with no crash or single-delivery proof.",
+      "remaining_gaps": [
+        "Not a real ACK-cut proof; real proxy ACK-cut recovery is supplied separately by MQTT311-QOS2-RECOVER-001."
+      ]
+    },
+    {
+      "id": "UPSTREAM-MOSQ-008",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned 03-publish-invalid-utf8.py (proto_ver=4). Grade B, license, dependencies, and limits (single topic containing NUL 0x0000; expects EOF via recv(1) == b''; not exhaustive malformed UTF-8 coverage) are accurate.",
+      "remaining_gaps": [
+        "Single NUL-in-topic vector only; other invalid UTF-8 sequences (overlong encodings, surrogates, non-characters) remain untested."
+      ]
+    },
+    {
+      "id": "UPSTREAM-MOSQ-009",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned 02-subscribe-invalid-utf8.py (proto_ver=4). Grade B, license, dependencies, and limits (single Topic Filter containing NUL 0x0000; expects EOF via recv(1) == b''; not exhaustive) are accurate.",
+      "remaining_gaps": [
+        "Single NUL-in-filter vector only; broader malformed UTF-8 and invalid filter syntax remain outside scope."
+      ]
+    },
+    {
+      "id": "UPSTREAM-MOSQ-010",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned 02-subpub-recover-subscriptions.py (proto_ver=4). Grade B, license, dependencies, and limits accurately note that MQTT 3.1.1 branch verifies ordinary subscription recovery across reconnect and does NOT assert $share shared-subscription delivery (MQTT5 only).",
+      "remaining_gaps": [
+        "No MQTT 3.1.1 shared-subscription claim; only covers single reconnect subscription persistence."
+      ]
+    },
+    {
+      "id": "UPSTREAM-MOSQ-011",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned 07-will-qos0.py (proto_ver=4, clean_session=true). Grade B, license, dependencies, and limits (unexpected TCP close triggers one QoS 0 Will; no keepalive expiry, Will suppression, crash, or full Will matrix) are accurate.",
+      "remaining_gaps": [
+        "Clean DISCONNECT Will suppression, keepalive timeout Will, QoS 1/2 Will, and Retained Will remain uncovered."
+      ]
+    },
+    {
+      "id": "UPSTREAM-MOSQ-012",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned 07-will-qos0.py (proto_ver=4, clean_session=false). Grade B, license, dependencies, and limits (unexpected TCP close triggers one QoS 0 Will with clean_session=false; no keepalive expiry, Will suppression, crash, or full Will matrix) are accurate.",
+      "remaining_gaps": [
+        "Clean DISCONNECT Will suppression, keepalive timeout Will, QoS 1/2 Will, and Retained Will remain uncovered."
+      ]
+    },
+    {
+      "id": "PAHO-311-CODEC",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned paho.mqtt.testing commit fdab9d2b1ce1 (not-integrated). Grade B candidate accurately reflects reliance on Python assert for incoming packet validation (disappears under -O), blocking recv(1) framing, and non-independence as a standalone oracle; dual license observation (root EPL-2.0/EDL-1.0 vs file headers EPL-1.0/EDL-1.0) is accurate.",
+      "remaining_gaps": [
+        "License version reconciliation, full package closure audit, and EOF/partial-frame calibration pending before any integration."
+      ]
+    },
+    {
+      "id": "PAHO-311-CLIENT",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned interoperability/mqtt/clients/V311/main.py (not-integrated). Grade C candidate accurately captures the static control-flow defect in sendtosocket (resending full 'data' buffer instead of unsent slice, no zero-write guard) and package-specific threading/callbacks; license and next_steps are accurate.",
+      "remaining_gaps": [
+        "Short-write/zero-write fixes, thread-exit controls, new calibration, and license reconciliation required before adoption."
+      ]
+    },
+    {
+      "id": "PAHO-311-SUITE",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned interoperability/client_test.py (not-integrated). Grade B candidate accurately identifies unsafe '#' Retained cleanup, fixed ClientIDs/Topics, sleeps, and __main__ global initialization; license and next_steps are accurate.",
+      "remaining_gaps": [
+        "Must never target shared/live brokers; per-method selection, globals decoupling, oracle calibration, and license reconciliation pending."
+      ]
+    },
+    {
+      "id": "PAHO-RESTART-PROXY",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned interoperability/mqtt/restart/netproxy.py (not-integrated). Grade C candidate accurately identifies separate localhost:7777 control broker dependency, legacy positional mqtt.Client constructor, unbounded ready loop, and untested frame preservation.",
+      "remaining_gaps": [
+        "Paho 2.x compatibility, isolated control channel, byte-transparency verification, and bounded shutdown pending before reuse."
+      ]
+    },
+    {
+      "id": "PAHO-MODEL-RUNNER",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned interoperability/run_test.py (not-integrated). Grade D reference accurately flags the unresolved import of MQTTV311_spec (vs interoperability/specifications/MQTTV311.py in inspected layout), '#' Retained cleanup, and trace-format coupling.",
+      "remaining_gaps": [
+        "Dependency closure is incomplete; reference-only unless model layout, trace semantics, and isolation are resolved."
+      ]
+    },
+    {
+      "id": "PAHO-5-SUITE",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned interoperability/client_test5.py (not-integrated). Grade D reference accurately reflects MQTT 5.0 protocol scope outside the current MQTT 3.1.1 host profile and unaudited V5 module closure.",
+      "remaining_gaps": [
+        "Deferred until an explicit MQTT 5.0 controlled host profile and per-method dependency/oracle audit exist."
+      ]
+    },
+    {
+      "id": "EMQX-SESSION",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned emqx commit ef2beebdc29f (not-integrated) apps/emqx/test/emqx_session_mem_SUITE.erl. Grade C candidate accurately reflects tight coupling to Erlang/Common Test, meck mocking, internal emqx_session_mem records/timers, and inability to target an arbitrary external broker; BSL 1.1 (with Change License Apache 2.0) observation is accurate.",
+      "remaining_gaps": [
+        "Only wire-frame/ACK/reconnect sequence ideas can be extracted; license terms and protocol-standard calibration required before any port."
+      ]
+    },
+    {
+      "id": "EMQX-MQTT5",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned apps/emqx/test/emqx_mqtt_protocol_v5_SUITE.erl (not-integrated). Grade C candidate accurately notes local EMQX listener startup on fixed port 2883, Common Test/snabbkaffe/optional quicer couplings, MQTT 5.0 scope, and BSL 1.1 license observation.",
+      "remaining_gaps": [
+        "Requires MQTT 5.0 profile, lifecycle decoupling, license review, and per-method B-vs-C triage."
+      ]
+    },
+    {
+      "id": "EMQX-FRAME",
+      "verdict": "approved_targeted_scope",
+      "semantic_rationale": "Pinned apps/emqx/test/emqx_frame_SUITE.erl (not-integrated). Grade D reference accurately observes that internal emqx_frame parser unit tests (e.g., t_parse_no_connect_expected) test implementation parser defaults rather than legal broker wire behavior; BSL 1.1 license observation is accurate.",
+      "remaining_gaps": [
+        "Do not derive protocol expectations from internal parser defaults; any new fragmented/malformed packet test must be derived from OASIS standard."
+      ]
+    }
+  ]
+}

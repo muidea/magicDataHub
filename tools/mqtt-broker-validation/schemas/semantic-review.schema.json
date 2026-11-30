@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Digest-bound independent semantic review of selected MQTT 3.1.1 oracle & upstream audit ledgers",
+  "type": "object",
+  "properties": {
+    "schema_version": {"const": 1},
+    "review_scope": {"const": "selected-scope-targeted-evidence-only"},
+    "full_conformance_claim": {"const": "Partial"},
+    "independent_approvals": {"type": "integer", "minimum": 1},
+    "reviewer_id": {"type": "string", "minLength": 1},
+    "review_date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    "independence_statement": {"type": "string", "minLength": 1},
+    "bound_digests": {
+      "type": "object",
+      "properties": {
+        "oracle-sufficiency.json": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "normative-map.json": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "upstream-audit.json": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "catalog.json": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "upstream.lock.json": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "adapters.py": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      },
+      "required": [
+        "oracle-sufficiency.json",
+        "normative-map.json",
+        "upstream-audit.json",
+        "catalog.json",
+        "upstream.lock.json",
+        "adapters.py"
+      ],
+      "additionalProperties": false
+    },
+    "selected_id_reviews": {
+      "type": "array",
+      "minItems": 18,
+      "maxItems": 18,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "pattern": "^MQTT-[0-9]+\\.[0-9]+\\.[0-9]+-[0-9]+$"},
+          "verdict": {"enum": ["approved_targeted_scope", "needs_follow_up"]},
+          "semantic_rationale": {"type": "string", "minLength": 1},
+          "remaining_gaps": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"type": "string", "minLength": 1}
+          }
+        },
+        "required": ["id", "verdict", "semantic_rationale", "remaining_gaps"],
+        "additionalProperties": false
+      }
+    },
+    "compound_atom_reviews": {
+      "type": "array",
+      "minItems": 12,
+      "maxItems": 12,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "properties": {
+          "parent_id": {"enum": ["MQTT-4.3.3-1", "MQTT-4.3.3-2"]},
+          "key": {"type": "string", "minLength": 1},
+          "verdict": {"enum": ["approved_targeted_scope", "needs_follow_up"]},
+          "semantic_rationale": {"type": "string", "minLength": 1},
+          "remaining_gaps": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"type": "string", "minLength": 1}
+          }
+        },
+        "required": ["parent_id", "key", "verdict", "semantic_rationale", "remaining_gaps"],
+        "additionalProperties": false
+      }
+    },
+    "mixed_qos_reviews": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {"enum": ["MQTT-3.3.5-1", "MQTT-3.8.4-5", "MQTT-3.8.4-6"]},
+          "verdict": {"enum": ["approved_targeted_scope", "needs_follow_up"]},
+          "semantic_rationale": {"type": "string", "minLength": 1},
+          "remaining_gaps": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"type": "string", "minLength": 1}
+          }
+        },
+        "required": ["id", "verdict", "semantic_rationale", "remaining_gaps"],
+        "additionalProperties": false
+      }
+    },
+    "internal_obligation_reviews": {
+      "type": "array",
+      "minItems": 9,
+      "maxItems": 9,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "pattern": "^OBL-311-[A-Z0-9-]+$"},
+          "verdict": {"enum": ["approved_targeted_scope", "needs_follow_up"]},
+          "semantic_rationale": {"type": "string", "minLength": 1},
+          "remaining_gaps": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"type": "string", "minLength": 1}
+          }
+        },
+        "required": ["id", "verdict", "semantic_rationale", "remaining_gaps"],
+        "additionalProperties": false
+      }
+    },
+    "upstream_asset_reviews": {
+      "type": "array",
+      "minItems": 21,
+      "maxItems": 21,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "verdict": {"enum": ["approved_targeted_scope", "needs_follow_up"]},
+          "semantic_rationale": {"type": "string", "minLength": 1},
+          "remaining_gaps": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"type": "string", "minLength": 1}
+          }
+        },
+        "required": ["id", "verdict", "semantic_rationale", "remaining_gaps"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "review_scope",
+    "full_conformance_claim",
+    "independent_approvals",
+    "reviewer_id",
+    "review_date",
+    "independence_statement",
+    "bound_digests",
+    "selected_id_reviews",
+    "compound_atom_reviews",
+    "mixed_qos_reviews",
+    "internal_obligation_reviews",
+    "upstream_asset_reviews"
+  ],
+  "additionalProperties": false
+}

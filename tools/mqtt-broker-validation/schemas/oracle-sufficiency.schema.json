@@ -214,7 +214,9 @@
           "source_text": {"type": "string", "minLength": 1},
           "source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
           "normative_level": {"const": "MUST"},
-          "applicability": {"const": "required"},
+          "applicability": {"enum": ["required", "conditional", "excluded"]},
+          "condition": {"type": ["string", "null"]},
+          "exclusion_rationale": {"type": ["string", "null"]},
           "case_ids": {"const": ["MQTT311-MIXED-QOS-001"]},
           "required_assertions": {
             "type": "array",
@@ -265,6 +267,7 @@
         },
         "required": [
           "id", "source_text", "source_sha256", "normative_level", "applicability",
+          "condition", "exclusion_rationale",
           "case_ids", "required_assertions", "captured_wire_checks", "required_event_kinds",
           "parent_verifier", "positive_oracles", "negative_counterexamples",
           "allowed_variants", "parameter_rationale", "remaining_gaps",

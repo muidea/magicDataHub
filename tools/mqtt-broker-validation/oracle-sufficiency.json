@@ -27,9 +27,9 @@
       "required_event_kinds": [
         "retained-phase",
         "retained-observation",
+        "connection",
         "bytes",
         "frame",
-        "application-delivery",
         "assertion"
       ],
       "parent_verifier": "retained.check_evidence",
@@ -45,7 +45,7 @@
         "PUBLISH before SUBACK ordering tolerated when wire proof preserves retained/non-retained state",
         "Identical QoS1 duplicate acknowledged per hop without creating extra new deliveries"
       ],
-      "parameter_rationale": "Covers retained set/overwrite/empty-payload delete/quiet window plus WILL-independent RETAIN flag checks.",
+      "parameter_rationale": "Covers initial retained store, RETAIN=0 preservation of existing retained message, empty-payload delete, 0.4s quiet window, and WILL-independent RETAIN flag checks (without non-empty RETAIN=1 overwrite).",
       "remaining_gaps": [
         "Requires bounded 0.4s quiet window rather than unbounded steady-state observation; pending human semantic review",
         "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending"
@@ -75,9 +75,9 @@
       "required_event_kinds": [
         "retained-phase",
         "retained-observation",
+        "connection",
         "bytes",
         "frame",
-        "application-delivery",
         "assertion"
       ],
       "parent_verifier": "retained.check_evidence",
@@ -93,7 +93,7 @@
         "PUBLISH before SUBACK ordering tolerated when wire proof preserves retained/non-retained state",
         "Identical QoS1 duplicate acknowledged per hop without creating extra new deliveries"
       ],
-      "parameter_rationale": "Covers retained set/overwrite/empty-payload delete/quiet window plus WILL-independent RETAIN flag checks.",
+      "parameter_rationale": "Covers initial retained store, RETAIN=0 preservation of existing retained message, empty-payload delete, 0.4s quiet window, and WILL-independent RETAIN flag checks (without non-empty RETAIN=1 overwrite).",
       "remaining_gaps": [
         "Requires bounded 0.4s quiet window rather than unbounded steady-state observation; pending human semantic review",
         "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending"
@@ -123,9 +123,9 @@
       "required_event_kinds": [
         "retained-phase",
         "retained-observation",
+        "connection",
         "bytes",
         "frame",
-        "application-delivery",
         "assertion"
       ],
       "parent_verifier": "retained.check_evidence",
@@ -141,7 +141,7 @@
         "PUBLISH before SUBACK ordering tolerated when wire proof preserves retained/non-retained state",
         "Identical QoS1 duplicate acknowledged per hop without creating extra new deliveries"
       ],
-      "parameter_rationale": "Covers retained set/overwrite/empty-payload delete/quiet window plus WILL-independent RETAIN flag checks.",
+      "parameter_rationale": "Covers initial retained store, RETAIN=0 preservation of existing retained message, empty-payload delete, 0.4s quiet window, and WILL-independent RETAIN flag checks (without non-empty RETAIN=1 overwrite).",
       "remaining_gaps": [
         "Requires bounded 0.4s quiet window rather than unbounded steady-state observation; pending human semantic review",
         "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending"
@@ -171,9 +171,9 @@
       "required_event_kinds": [
         "retained-phase",
         "retained-observation",
+        "connection",
         "bytes",
         "frame",
-        "application-delivery",
         "assertion"
       ],
       "parent_verifier": "retained.check_evidence",
@@ -189,7 +189,7 @@
         "PUBLISH before SUBACK ordering tolerated when wire proof preserves retained/non-retained state",
         "Identical QoS1 duplicate acknowledged per hop without creating extra new deliveries"
       ],
-      "parameter_rationale": "Covers retained set/overwrite/empty-payload delete/quiet window plus WILL-independent RETAIN flag checks.",
+      "parameter_rationale": "Covers initial retained store, RETAIN=0 preservation of existing retained message, empty-payload delete, 0.4s quiet window, and WILL-independent RETAIN flag checks (without non-empty RETAIN=1 overwrite).",
       "remaining_gaps": [
         "Requires bounded 0.4s quiet window rather than unbounded steady-state observation; pending human semantic review",
         "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending"
@@ -219,9 +219,9 @@
       "required_event_kinds": [
         "retained-phase",
         "retained-observation",
+        "connection",
         "bytes",
         "frame",
-        "application-delivery",
         "assertion"
       ],
       "parent_verifier": "retained.check_evidence",
@@ -237,7 +237,7 @@
         "PUBLISH before SUBACK ordering tolerated when wire proof preserves retained/non-retained state",
         "Identical QoS1 duplicate acknowledged per hop without creating extra new deliveries"
       ],
-      "parameter_rationale": "Covers retained set/overwrite/empty-payload delete/quiet window plus WILL-independent RETAIN flag checks.",
+      "parameter_rationale": "Covers initial retained store, RETAIN=0 preservation of existing retained message, empty-payload delete, 0.4s quiet window, and WILL-independent RETAIN flag checks (without non-empty RETAIN=1 overwrite).",
       "remaining_gaps": [
         "Requires bounded 0.4s quiet window rather than unbounded steady-state observation; pending human semantic review",
         "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending"
@@ -247,7 +247,7 @@
     },
     {
       "id": "MQTT-3.3.1-11",
-      "normative_level": "MUST",
+      "normative_level": "MUST NOT",
       "applicability": "required",
       "condition": null,
       "exclusion_rationale": null,
@@ -267,9 +267,9 @@
       "required_event_kinds": [
         "retained-phase",
         "retained-observation",
+        "connection",
         "bytes",
         "frame",
-        "application-delivery",
         "assertion"
       ],
       "parent_verifier": "retained.check_evidence",
@@ -285,17 +285,18 @@
         "PUBLISH before SUBACK ordering tolerated when wire proof preserves retained/non-retained state",
         "Identical QoS1 duplicate acknowledged per hop without creating extra new deliveries"
       ],
-      "parameter_rationale": "Covers retained set/overwrite/empty-payload delete/quiet window plus WILL-independent RETAIN flag checks.",
+      "parameter_rationale": "Covers initial retained store, RETAIN=0 preservation of existing retained message, empty-payload delete, 0.4s quiet window, and WILL-independent RETAIN flag checks (without non-empty RETAIN=1 overwrite).",
       "remaining_gaps": [
         "Requires bounded 0.4s quiet window rather than unbounded steady-state observation; pending human semantic review",
-        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending"
+        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending",
+        "normative-map.schema.json keeps normative_level locked to MUST on draft selected mapping entries"
       ],
       "evidence_claim": "TargetedEvidenceOnly",
       "review_status": "pending"
     },
     {
       "id": "MQTT-3.3.1-12",
-      "normative_level": "MUST",
+      "normative_level": "MUST NOT",
       "applicability": "required",
       "condition": null,
       "exclusion_rationale": null,
@@ -315,9 +316,9 @@
       "required_event_kinds": [
         "retained-phase",
         "retained-observation",
+        "connection",
         "bytes",
         "frame",
-        "application-delivery",
         "assertion"
       ],
       "parent_verifier": "retained.check_evidence",
@@ -333,10 +334,11 @@
         "PUBLISH before SUBACK ordering tolerated when wire proof preserves retained/non-retained state",
         "Identical QoS1 duplicate acknowledged per hop without creating extra new deliveries"
       ],
-      "parameter_rationale": "Covers retained set/overwrite/empty-payload delete/quiet window plus WILL-independent RETAIN flag checks.",
+      "parameter_rationale": "Covers initial retained store, RETAIN=0 preservation of existing retained message, empty-payload delete, 0.4s quiet window, and WILL-independent RETAIN flag checks (without non-empty RETAIN=1 overwrite).",
       "remaining_gaps": [
         "Requires bounded 0.4s quiet window rather than unbounded steady-state observation; pending human semantic review",
-        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending"
+        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending",
+        "normative-map.schema.json keeps normative_level locked to MUST on draft selected mapping entries"
       ],
       "evidence_claim": "TargetedEvidenceOnly",
       "review_status": "pending"
@@ -360,7 +362,7 @@
       "captured_wire_checks": [
         "CONNECT CleanSession=1 & keepAlive decoded from raw TX bytes",
         "First RX frame is CONNACK return_code=0 session_present=0",
-        "PINGREQ->PINGRESP & clean DISCONNECT TX followed by socket EOF"
+        "PINGREQ->PINGRESP & clean DISCONNECT TX followed by local client socket close"
       ],
       "required_event_kinds": [
         "connect-phase",
@@ -378,7 +380,7 @@
         "test_connection.test_old_label_only_proof_cannot_pass"
       ],
       "allowed_variants": [
-        "CleanSession CONNECT with keepAlive=5/10/30s",
+        "CleanSession=1 CONNECT with fixed keepAlive=30s (0x001e)",
         "Local close right after clean DISCONNECT tx"
       ],
       "parameter_rationale": "Fixed minimal clean handshake + PINGREQ/PINGRESP + DISCONNECT exchange establishes basic TCP/MQTTv3.1.1 framing.",
@@ -408,7 +410,7 @@
       "captured_wire_checks": [
         "CONNECT CleanSession=1 & keepAlive decoded from raw TX bytes",
         "First RX frame is CONNACK return_code=0 session_present=0",
-        "PINGREQ->PINGRESP & clean DISCONNECT TX followed by socket EOF"
+        "PINGREQ->PINGRESP & clean DISCONNECT TX followed by local client socket close"
       ],
       "required_event_kinds": [
         "connect-phase",
@@ -426,7 +428,7 @@
         "test_connection.test_old_label_only_proof_cannot_pass"
       ],
       "allowed_variants": [
-        "CleanSession CONNECT with keepAlive=5/10/30s",
+        "CleanSession=1 CONNECT with fixed keepAlive=30s (0x001e)",
         "Local close right after clean DISCONNECT tx"
       ],
       "parameter_rationale": "Fixed minimal clean handshake + PINGREQ/PINGRESP + DISCONNECT exchange establishes basic TCP/MQTTv3.1.1 framing.",
@@ -456,7 +458,7 @@
       "captured_wire_checks": [
         "CONNECT CleanSession=1 & keepAlive decoded from raw TX bytes",
         "First RX frame is CONNACK return_code=0 session_present=0",
-        "PINGREQ->PINGRESP & clean DISCONNECT TX followed by socket EOF"
+        "PINGREQ->PINGRESP & clean DISCONNECT TX followed by local client socket close"
       ],
       "required_event_kinds": [
         "connect-phase",
@@ -474,7 +476,7 @@
         "test_connection.test_old_label_only_proof_cannot_pass"
       ],
       "allowed_variants": [
-        "CleanSession CONNECT with keepAlive=5/10/30s",
+        "CleanSession=1 CONNECT with fixed keepAlive=30s (0x001e)",
         "Local close right after clean DISCONNECT tx"
       ],
       "parameter_rationale": "Fixed minimal clean handshake + PINGREQ/PINGRESP + DISCONNECT exchange establishes basic TCP/MQTTv3.1.1 framing.",
@@ -504,7 +506,7 @@
       "captured_wire_checks": [
         "CONNECT CleanSession=1 & keepAlive decoded from raw TX bytes",
         "First RX frame is CONNACK return_code=0 session_present=0",
-        "PINGREQ->PINGRESP & clean DISCONNECT TX followed by socket EOF"
+        "PINGREQ->PINGRESP & clean DISCONNECT TX followed by local client socket close"
       ],
       "required_event_kinds": [
         "connect-phase",
@@ -522,7 +524,7 @@
         "test_connection.test_old_label_only_proof_cannot_pass"
       ],
       "allowed_variants": [
-        "CleanSession CONNECT with keepAlive=5/10/30s",
+        "CleanSession=1 CONNECT with fixed keepAlive=30s (0x001e)",
         "Local close right after clean DISCONNECT tx"
       ],
       "parameter_rationale": "Fixed minimal clean handshake + PINGREQ/PINGRESP + DISCONNECT exchange establishes basic TCP/MQTTv3.1.1 framing.",
@@ -580,7 +582,11 @@
         "bytes",
         "frame",
         "application-delivery",
-        "assertion"
+        "assertion",
+        "connection",
+        "connection-aborted",
+        "proxy-target",
+        "observation"
       ],
       "parent_verifier": "qos2_evidence.check_evidence",
       "positive_oracles": [
@@ -596,10 +602,11 @@
         "Early forwarding before inbound PUBCOMP with no duplicate application delivery",
         "Repeated PUBREL answered with PUBCOMP; PacketId reuse strictly after completion"
       ],
-      "parameter_rationale": "Fixed 3-branch fault-cut + clean-session-reset scenario exercises recovery, retransmission, single-delivery, and cleanup across disconnect.",
+      "parameter_rationale": "Fixed 4-branch recovery scenario (2 client-to-broker proxy ACK-cut + 2 broker-to-client inbound abort branches) exercises recovery, retransmission, single-delivery, and cleanup across disconnect.",
       "remaining_gaps": [
         "Independent human semantic approval of MQTT-2.3.1-6 / 3.2.2-2 / 4.4.0-1 remains pending (0 approvals)",
-        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending"
+        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending",
+        "QoS 1 PUBACK under MQTT-2.3.1-6 is covered by QoS 1 cases rather than MQTT311-QOS2-RECOVER-001"
       ],
       "evidence_claim": "TargetedEvidenceOnly",
       "review_status": "pending"
@@ -614,16 +621,7 @@
       "case_ids": [
         "MQTT311-QOS2-RECOVER-001"
       ],
-      "alternative_groups": [
-        [
-          "MQTT311-QOS2-RECOVER-001"
-        ],
-        [
-          "MQTT311-QOS2-FLOW-001",
-          "MQTT311-QOS2-FANOUT-001",
-          "MQTT311-QOS2-DUPLEX-001"
-        ]
-      ],
+      "alternative_groups": [],
       "required_assertions": [
         "qos2-session-present",
         "qos2-cut-correct-ACK",
@@ -651,7 +649,11 @@
         "bytes",
         "frame",
         "application-delivery",
-        "assertion"
+        "assertion",
+        "connection",
+        "connection-aborted",
+        "proxy-target",
+        "observation"
       ],
       "parent_verifier": "qos2_evidence.check_evidence",
       "positive_oracles": [
@@ -667,7 +669,7 @@
         "Early forwarding before inbound PUBCOMP with no duplicate application delivery",
         "Repeated PUBREL answered with PUBCOMP; PacketId reuse strictly after completion"
       ],
-      "parameter_rationale": "Fixed 3-branch fault-cut + clean-session-reset scenario exercises recovery, retransmission, single-delivery, and cleanup across disconnect.",
+      "parameter_rationale": "Fixed 4-branch recovery scenario (2 client-to-broker proxy ACK-cut + 2 broker-to-client inbound abort branches) exercises recovery, retransmission, single-delivery, and cleanup across disconnect.",
       "remaining_gaps": [
         "Independent human semantic approval of MQTT-2.3.1-6 / 3.2.2-2 / 4.4.0-1 remains pending (0 approvals)",
         "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending"
@@ -685,16 +687,7 @@
       "case_ids": [
         "MQTT311-QOS2-RECOVER-001"
       ],
-      "alternative_groups": [
-        [
-          "MQTT311-QOS2-RECOVER-001"
-        ],
-        [
-          "MQTT311-QOS2-FLOW-001",
-          "MQTT311-QOS2-FANOUT-001",
-          "MQTT311-QOS2-DUPLEX-001"
-        ]
-      ],
+      "alternative_groups": [],
       "required_assertions": [
         "qos2-session-present",
         "qos2-cut-correct-ACK",
@@ -722,7 +715,11 @@
         "bytes",
         "frame",
         "application-delivery",
-        "assertion"
+        "assertion",
+        "connection",
+        "connection-aborted",
+        "proxy-target",
+        "observation"
       ],
       "parent_verifier": "qos2_evidence.check_evidence",
       "positive_oracles": [
@@ -738,7 +735,7 @@
         "Early forwarding before inbound PUBCOMP with no duplicate application delivery",
         "Repeated PUBREL answered with PUBCOMP; PacketId reuse strictly after completion"
       ],
-      "parameter_rationale": "Fixed 3-branch fault-cut + clean-session-reset scenario exercises recovery, retransmission, single-delivery, and cleanup across disconnect.",
+      "parameter_rationale": "Fixed 4-branch recovery scenario (2 client-to-broker proxy ACK-cut + 2 broker-to-client inbound abort branches) exercises recovery, retransmission, single-delivery, and cleanup across disconnect.",
       "remaining_gaps": [
         "Independent human semantic approval of MQTT-2.3.1-6 / 3.2.2-2 / 4.4.0-1 remains pending (0 approvals)",
         "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending"
@@ -763,7 +760,7 @@
         "topic-observation-completed"
       ],
       "captured_wire_checks": [
-        "SUBSCRIBE filters (+, #, /, $SYS negative control) & SUBACK return codes verified from raw bytes",
+        "SUBSCRIBE filters (+, #, /, $validation negative control; literal $SYS tracked separately in MQTT311-SYS-TOPIC-001) & SUBACK return codes verified from raw bytes",
         "RX PUBLISH topic names and payload identity matched against planned positive/negative vectors"
       ],
       "required_event_kinds": [
@@ -774,7 +771,7 @@
         "topic-observation",
         "bytes",
         "frame",
-        "application-delivery",
+        "connection",
         "assertion"
       ],
       "parent_verifier": "topic_evidence.check_evidence",
@@ -790,7 +787,7 @@
         "Legal QoS1 duplicate ACK and completed PacketId reuse across planned vectors",
         "Publish-before-SUBACK buffering when topic filter and roles match plan"
       ],
-      "parameter_rationale": "Bounded vector set covers single-level +, multi-level #, leading /, and $SYS isolation with negative control probes.",
+      "parameter_rationale": "Bounded vector set covers single-level +, multi-level #, leading /, and $validation $-prefix isolation with negative control probes (literal $SYS tracked separately in MQTT311-SYS-TOPIC-001 / MQTT-T05).",
       "remaining_gaps": [
         "MQTT-4.7.2-1 non-$SYS wildcard exclusion passes independently, whereas sibling MQTT311-SYS-TOPIC-001 remains reference BLOCKED on Mosquitto default $SYS config",
         "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending"
@@ -815,7 +812,7 @@
         "topic-observation-completed"
       ],
       "captured_wire_checks": [
-        "SUBSCRIBE filters (+, #, /, $SYS negative control) & SUBACK return codes verified from raw bytes",
+        "SUBSCRIBE filters (+, #, /, $validation negative control; literal $SYS tracked separately in MQTT311-SYS-TOPIC-001) & SUBACK return codes verified from raw bytes",
         "RX PUBLISH topic names and payload identity matched against planned positive/negative vectors"
       ],
       "required_event_kinds": [
@@ -826,7 +823,7 @@
         "topic-observation",
         "bytes",
         "frame",
-        "application-delivery",
+        "connection",
         "assertion"
       ],
       "parent_verifier": "topic_evidence.check_evidence",
@@ -842,7 +839,7 @@
         "Legal QoS1 duplicate ACK and completed PacketId reuse across planned vectors",
         "Publish-before-SUBACK buffering when topic filter and roles match plan"
       ],
-      "parameter_rationale": "Bounded vector set covers single-level +, multi-level #, leading /, and $SYS isolation with negative control probes.",
+      "parameter_rationale": "Bounded vector set covers single-level +, multi-level #, leading /, and $validation $-prefix isolation with negative control probes (literal $SYS tracked separately in MQTT311-SYS-TOPIC-001 / MQTT-T05).",
       "remaining_gaps": [
         "MQTT-4.7.2-1 non-$SYS wildcard exclusion passes independently, whereas sibling MQTT311-SYS-TOPIC-001 remains reference BLOCKED on Mosquitto default $SYS config",
         "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending"
@@ -852,7 +849,7 @@
     },
     {
       "id": "MQTT-4.7.2-1",
-      "normative_level": "MUST",
+      "normative_level": "MUST NOT",
       "applicability": "required",
       "condition": null,
       "exclusion_rationale": null,
@@ -867,7 +864,7 @@
         "topic-observation-completed"
       ],
       "captured_wire_checks": [
-        "SUBSCRIBE filters (+, #, /, $SYS negative control) & SUBACK return codes verified from raw bytes",
+        "SUBSCRIBE filters (+, #, /, $validation negative control; literal $SYS tracked separately in MQTT311-SYS-TOPIC-001) & SUBACK return codes verified from raw bytes",
         "RX PUBLISH topic names and payload identity matched against planned positive/negative vectors"
       ],
       "required_event_kinds": [
@@ -878,7 +875,7 @@
         "topic-observation",
         "bytes",
         "frame",
-        "application-delivery",
+        "connection",
         "assertion"
       ],
       "parent_verifier": "topic_evidence.check_evidence",
@@ -894,17 +891,18 @@
         "Legal QoS1 duplicate ACK and completed PacketId reuse across planned vectors",
         "Publish-before-SUBACK buffering when topic filter and roles match plan"
       ],
-      "parameter_rationale": "Bounded vector set covers single-level +, multi-level #, leading /, and $SYS isolation with negative control probes.",
+      "parameter_rationale": "Bounded vector set covers single-level +, multi-level #, leading /, and $validation $-prefix isolation with negative control probes (literal $SYS tracked separately in MQTT311-SYS-TOPIC-001 / MQTT-T05).",
       "remaining_gaps": [
         "MQTT-4.7.2-1 non-$SYS wildcard exclusion passes independently, whereas sibling MQTT311-SYS-TOPIC-001 remains reference BLOCKED on Mosquitto default $SYS config",
-        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending"
+        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending",
+        "normative-map.schema.json keeps normative_level locked to MUST on draft selected mapping entries"
       ],
       "evidence_claim": "TargetedEvidenceOnly",
       "review_status": "pending"
     },
     {
       "id": "MQTT-4.7.3-4",
-      "normative_level": "MUST",
+      "normative_level": "MUST NOT",
       "applicability": "required",
       "condition": null,
       "exclusion_rationale": null,
@@ -919,7 +917,7 @@
         "topic-observation-completed"
       ],
       "captured_wire_checks": [
-        "SUBSCRIBE filters (+, #, /, $SYS negative control) & SUBACK return codes verified from raw bytes",
+        "SUBSCRIBE filters (+, #, /, $validation negative control; literal $SYS tracked separately in MQTT311-SYS-TOPIC-001) & SUBACK return codes verified from raw bytes",
         "RX PUBLISH topic names and payload identity matched against planned positive/negative vectors"
       ],
       "required_event_kinds": [
@@ -930,7 +928,7 @@
         "topic-observation",
         "bytes",
         "frame",
-        "application-delivery",
+        "connection",
         "assertion"
       ],
       "parent_verifier": "topic_evidence.check_evidence",
@@ -946,10 +944,11 @@
         "Legal QoS1 duplicate ACK and completed PacketId reuse across planned vectors",
         "Publish-before-SUBACK buffering when topic filter and roles match plan"
       ],
-      "parameter_rationale": "Bounded vector set covers single-level +, multi-level #, leading /, and $SYS isolation with negative control probes.",
+      "parameter_rationale": "Bounded vector set covers single-level +, multi-level #, leading /, and $validation $-prefix isolation with negative control probes (literal $SYS tracked separately in MQTT311-SYS-TOPIC-001 / MQTT-T05).",
       "remaining_gaps": [
         "MQTT-4.7.2-1 non-$SYS wildcard exclusion passes independently, whereas sibling MQTT311-SYS-TOPIC-001 remains reference BLOCKED on Mosquitto default $SYS config",
-        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending"
+        "normative_map evidence_claim=TargetedEvidenceOnly, review_status=pending",
+        "normative-map.schema.json keeps normative_level locked to MUST on draft selected mapping entries"
       ],
       "evidence_claim": "TargetedEvidenceOnly",
       "review_status": "pending"
@@ -974,7 +973,13 @@
         "qos2-retransmit-content",
         "qos2-PUBREL",
         "qos2-single-application-delivery",
-        "qos2-health-control-and-single-delivery"
+        "qos2-health-control-and-single-delivery",
+        "qos2-flow-publication",
+        "qos2-flow-new-dup0",
+        "qos2-flow-unique-inflight-ids",
+        "qos2-flow-control-packet",
+        "qos2-flow-single-delivery",
+        "qos2-flow-completed"
       ],
       "captured_wire_checks": [
         "CleanSession=0 reconnect CONNACK session_present=1 decoded from RX frame",
@@ -992,23 +997,32 @@
         "bytes",
         "frame",
         "application-delivery",
-        "assertion"
+        "assertion",
+        "connection",
+        "connection-aborted",
+        "proxy-target",
+        "observation",
+        "qos2-flow-start",
+        "qos2-flow-roles",
+        "qos2-flow-phase"
       ],
-      "parent_verifier": "qos2_evidence.check_evidence",
+      "parent_verifier": "reporting.check_pass",
       "positive_oracles": [
         "test_qos2.test_legal_resume_uses_broker_assigned_ids_and_preserves_delivery_state",
-        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel"
+        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel",
+        "test_qos2_flow.test_legal_ack_permutations_independent_ids_reuse_and_repeated_release"
       ],
       "negative_counterexamples": [
         "test_qos2.test_missing_or_duplicate_branch_cannot_pass",
-        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack"
+        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack",
+        "test_qos2_flow.test_missing_second_outstanding_packet_or_colliding_ids_cannot_pass"
       ],
       "allowed_variants": [
         "Broker-assigned subscriber PacketId on clean=0 session resume",
         "Early forwarding before inbound PUBCOMP with no duplicate application delivery",
         "Repeated PUBREL answered with PUBCOMP; PacketId reuse strictly after completion"
       ],
-      "parameter_rationale": "Fixed 3-branch fault-cut + clean-session-reset scenario exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=unused-id (must_ordinal=0).",
+      "parameter_rationale": "Fixed 4-branch recovery scenario (2 client-to-broker proxy ACK-cut + 2 broker-to-client inbound abort branches) exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=unused-id (must_ordinal=0).",
       "remaining_gaps": [
         "Two outstanding Broker publications use distinct IDs in FLOW; larger windows, resource pressure and allocation exhaustion remain.",
         "atom review_status=pending"
@@ -1034,7 +1048,13 @@
         "qos2-retransmit-content",
         "qos2-PUBREL",
         "qos2-single-application-delivery",
-        "qos2-health-control-and-single-delivery"
+        "qos2-health-control-and-single-delivery",
+        "qos2-flow-publication",
+        "qos2-flow-new-dup0",
+        "qos2-flow-unique-inflight-ids",
+        "qos2-flow-control-packet",
+        "qos2-flow-single-delivery",
+        "qos2-flow-completed"
       ],
       "captured_wire_checks": [
         "CleanSession=0 reconnect CONNACK session_present=1 decoded from RX frame",
@@ -1052,23 +1072,32 @@
         "bytes",
         "frame",
         "application-delivery",
-        "assertion"
+        "assertion",
+        "connection",
+        "connection-aborted",
+        "proxy-target",
+        "observation",
+        "qos2-flow-start",
+        "qos2-flow-roles",
+        "qos2-flow-phase"
       ],
-      "parent_verifier": "qos2_evidence.check_evidence",
+      "parent_verifier": "reporting.check_pass",
       "positive_oracles": [
         "test_qos2.test_legal_resume_uses_broker_assigned_ids_and_preserves_delivery_state",
-        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel"
+        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel",
+        "test_qos2_flow.test_legal_ack_permutations_independent_ids_reuse_and_repeated_release"
       ],
       "negative_counterexamples": [
         "test_qos2.test_missing_or_duplicate_branch_cannot_pass",
-        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack"
+        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack",
+        "test_qos2_flow.test_missing_second_outstanding_packet_or_colliding_ids_cannot_pass"
       ],
       "allowed_variants": [
         "Broker-assigned subscriber PacketId on clean=0 session resume",
         "Early forwarding before inbound PUBCOMP with no duplicate application delivery",
         "Repeated PUBREL answered with PUBCOMP; PacketId reuse strictly after completion"
       ],
-      "parameter_rationale": "Fixed 3-branch fault-cut + clean-session-reset scenario exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=new-publish-qos2-dup0 (must_ordinal=0).",
+      "parameter_rationale": "Fixed 4-branch recovery scenario (2 client-to-broker proxy ACK-cut + 2 broker-to-client inbound abort branches) exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=new-publish-qos2-dup0 (must_ordinal=0). Bound via RECOVER-001 initial PUBLISH and FLOW-001 qos2_flow_evidence.check_evidence (health PUBLISH DUP=0).",
       "remaining_gaps": [
         "Selected initial recovery and three clean FLOW messages; all content/Will/Retain cases and allowed timing need review.",
         "atom review_status=pending"
@@ -1094,7 +1123,13 @@
         "qos2-retransmit-content",
         "qos2-PUBREL",
         "qos2-single-application-delivery",
-        "qos2-health-control-and-single-delivery"
+        "qos2-health-control-and-single-delivery",
+        "qos2-flow-publication",
+        "qos2-flow-new-dup0",
+        "qos2-flow-unique-inflight-ids",
+        "qos2-flow-control-packet",
+        "qos2-flow-single-delivery",
+        "qos2-flow-completed"
       ],
       "captured_wire_checks": [
         "CleanSession=0 reconnect CONNACK session_present=1 decoded from RX frame",
@@ -1112,23 +1147,32 @@
         "bytes",
         "frame",
         "application-delivery",
-        "assertion"
+        "assertion",
+        "connection",
+        "connection-aborted",
+        "proxy-target",
+        "observation",
+        "qos2-flow-start",
+        "qos2-flow-roles",
+        "qos2-flow-phase"
       ],
-      "parent_verifier": "qos2_evidence.check_evidence",
+      "parent_verifier": "reporting.check_pass",
       "positive_oracles": [
         "test_qos2.test_legal_resume_uses_broker_assigned_ids_and_preserves_delivery_state",
-        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel"
+        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel",
+        "test_qos2_flow.test_legal_ack_permutations_independent_ids_reuse_and_repeated_release"
       ],
       "negative_counterexamples": [
         "test_qos2.test_missing_or_duplicate_branch_cannot_pass",
-        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack"
+        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack",
+        "test_qos2_flow.test_missing_second_outstanding_packet_or_colliding_ids_cannot_pass"
       ],
       "allowed_variants": [
         "Broker-assigned subscriber PacketId on clean=0 session resume",
         "Early forwarding before inbound PUBCOMP with no duplicate application delivery",
         "Repeated PUBREL answered with PUBCOMP; PacketId reuse strictly after completion"
       ],
-      "parameter_rationale": "Fixed 3-branch fault-cut + clean-session-reset scenario exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=publish-unacknowledged (must_ordinal=0).",
+      "parameter_rationale": "Fixed 4-branch recovery scenario (2 client-to-broker proxy ACK-cut + 2 broker-to-client inbound abort branches) exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=publish-unacknowledged (must_ordinal=0).",
       "remaining_gaps": [
         "Selected AwaitPubRec recovery plus two FLOW messages before PUBREC; broader delays, concurrency and stored-state observations remain.",
         "atom review_status=pending"
@@ -1154,7 +1198,13 @@
         "qos2-retransmit-content",
         "qos2-PUBREL",
         "qos2-single-application-delivery",
-        "qos2-health-control-and-single-delivery"
+        "qos2-health-control-and-single-delivery",
+        "qos2-flow-publication",
+        "qos2-flow-new-dup0",
+        "qos2-flow-unique-inflight-ids",
+        "qos2-flow-control-packet",
+        "qos2-flow-single-delivery",
+        "qos2-flow-completed"
       ],
       "captured_wire_checks": [
         "CleanSession=0 reconnect CONNACK session_present=1 decoded from RX frame",
@@ -1172,23 +1222,32 @@
         "bytes",
         "frame",
         "application-delivery",
-        "assertion"
+        "assertion",
+        "connection",
+        "connection-aborted",
+        "proxy-target",
+        "observation",
+        "qos2-flow-start",
+        "qos2-flow-roles",
+        "qos2-flow-phase"
       ],
-      "parent_verifier": "qos2_evidence.check_evidence",
+      "parent_verifier": "reporting.check_pass",
       "positive_oracles": [
         "test_qos2.test_legal_resume_uses_broker_assigned_ids_and_preserves_delivery_state",
-        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel"
+        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel",
+        "test_qos2_flow.test_legal_ack_permutations_independent_ids_reuse_and_repeated_release"
       ],
       "negative_counterexamples": [
         "test_qos2.test_missing_or_duplicate_branch_cannot_pass",
-        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack"
+        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack",
+        "test_qos2_flow.test_missing_second_outstanding_packet_or_colliding_ids_cannot_pass"
       ],
       "allowed_variants": [
         "Broker-assigned subscriber PacketId on clean=0 session resume",
         "Early forwarding before inbound PUBCOMP with no duplicate application delivery",
         "Repeated PUBREL answered with PUBCOMP; PacketId reuse strictly after completion"
       ],
-      "parameter_rationale": "Fixed 3-branch fault-cut + clean-session-reset scenario exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=pubrel-on-pubrec (must_ordinal=0).",
+      "parameter_rationale": "Fixed 4-branch recovery scenario (2 client-to-broker proxy ACK-cut + 2 broker-to-client inbound abort branches) exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=pubrel-on-pubrec (must_ordinal=0).",
       "remaining_gaps": [
         "Selected repeated PUBREC per message in two-inflight FLOW now has actual PUBREL responses; wider repeats and legal interleavings remain.",
         "atom review_status=pending"
@@ -1215,7 +1274,19 @@
         "qos2-retransmit-content",
         "qos2-PUBREL",
         "qos2-single-application-delivery",
-        "qos2-health-control-and-single-delivery"
+        "qos2-health-control-and-single-delivery",
+        "qos2-flow-publication",
+        "qos2-flow-new-dup0",
+        "qos2-flow-unique-inflight-ids",
+        "qos2-flow-control-packet",
+        "qos2-flow-single-delivery",
+        "qos2-flow-completed",
+        "qos2-duplex-publication",
+        "qos2-duplex-new-publication",
+        "qos2-duplex-input-ack",
+        "qos2-duplex-output-ack",
+        "qos2-duplex-single-delivery",
+        "qos2-duplex-completed"
       ],
       "captured_wire_checks": [
         "CleanSession=0 reconnect CONNACK session_present=1 decoded from RX frame",
@@ -1233,23 +1304,40 @@
         "bytes",
         "frame",
         "application-delivery",
-        "assertion"
+        "assertion",
+        "connection",
+        "connection-aborted",
+        "proxy-target",
+        "observation",
+        "qos2-flow-start",
+        "qos2-flow-roles",
+        "qos2-flow-phase",
+        "qos2-duplex-branch-start",
+        "qos2-duplex-roles",
+        "qos2-duplex-phase",
+        "qos2-duplex-observation-start",
+        "qos2-duplex-observation",
+        "qos2-duplex-branch-completed"
       ],
-      "parent_verifier": "qos2_evidence.check_evidence",
+      "parent_verifier": "reporting.check_pass",
       "positive_oracles": [
         "test_qos2.test_legal_resume_uses_broker_assigned_ids_and_preserves_delivery_state",
-        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel"
+        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel",
+        "test_qos2_flow.test_legal_ack_permutations_independent_ids_reuse_and_repeated_release",
+        "test_qos2_duplex.test_legal_broker_ids_reuse_early_forwarding_retransmission_and_repeated_release"
       ],
       "negative_counterexamples": [
         "test_qos2.test_missing_or_duplicate_branch_cannot_pass",
-        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack"
+        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack",
+        "test_qos2_flow.test_missing_second_outstanding_packet_or_colliding_ids_cannot_pass",
+        "test_qos2_duplex.test_equal_id_does_not_make_pubrec_pubrel_or_pubcomp_interchangeable"
       ],
       "allowed_variants": [
         "Broker-assigned subscriber PacketId on clean=0 session resume",
         "Early forwarding before inbound PUBCOMP with no duplicate application delivery",
         "Repeated PUBREL answered with PUBCOMP; PacketId reuse strictly after completion"
       ],
-      "parameter_rationale": "Fixed 3-branch fault-cut + clean-session-reset scenario exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=pubrel-original-id (must_ordinal=1).",
+      "parameter_rationale": "Fixed 4-branch recovery scenario (2 client-to-broker proxy ACK-cut + 2 broker-to-client inbound abort branches) exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=pubrel-original-id (must_ordinal=1).",
       "remaining_gaps": [
         "FLOW concurrent IDs and DUPLEX same-ID bidirectional normal exchanges with both completion orders; broader windows/fault intersections remain subject to Profile and library evidence review.",
         "atom review_status=pending"
@@ -1275,7 +1363,13 @@
         "qos2-retransmit-content",
         "qos2-PUBREL",
         "qos2-single-application-delivery",
-        "qos2-health-control-and-single-delivery"
+        "qos2-health-control-and-single-delivery",
+        "qos2-flow-publication",
+        "qos2-flow-new-dup0",
+        "qos2-flow-unique-inflight-ids",
+        "qos2-flow-control-packet",
+        "qos2-flow-single-delivery",
+        "qos2-flow-completed"
       ],
       "captured_wire_checks": [
         "CleanSession=0 reconnect CONNACK session_present=1 decoded from RX frame",
@@ -1293,23 +1387,32 @@
         "bytes",
         "frame",
         "application-delivery",
-        "assertion"
+        "assertion",
+        "connection",
+        "connection-aborted",
+        "proxy-target",
+        "observation",
+        "qos2-flow-start",
+        "qos2-flow-roles",
+        "qos2-flow-phase"
       ],
-      "parent_verifier": "qos2_evidence.check_evidence",
+      "parent_verifier": "reporting.check_pass",
       "positive_oracles": [
         "test_qos2.test_legal_resume_uses_broker_assigned_ids_and_preserves_delivery_state",
-        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel"
+        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel",
+        "test_qos2_flow.test_legal_ack_permutations_independent_ids_reuse_and_repeated_release"
       ],
       "negative_counterexamples": [
         "test_qos2.test_missing_or_duplicate_branch_cannot_pass",
-        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack"
+        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack",
+        "test_qos2_flow.test_missing_second_outstanding_packet_or_colliding_ids_cannot_pass"
       ],
       "allowed_variants": [
         "Broker-assigned subscriber PacketId on clean=0 session resume",
         "Early forwarding before inbound PUBCOMP with no duplicate application delivery",
         "Repeated PUBREL answered with PUBCOMP; PacketId reuse strictly after completion"
       ],
-      "parameter_rationale": "Fixed 3-branch fault-cut + clean-session-reset scenario exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=pubrel-unacknowledged (must_ordinal=0).",
+      "parameter_rationale": "Fixed 4-branch recovery scenario (2 client-to-broker proxy ACK-cut + 2 broker-to-client inbound abort branches) exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=pubrel-unacknowledged (must_ordinal=0).",
       "remaining_gaps": [
         "Selected AwaitPubComp recovery and repeated FLOW PUBREL; wider delay, retry and storage combinations remain.",
         "atom review_status=pending"
@@ -1335,7 +1438,13 @@
         "qos2-retransmit-content",
         "qos2-PUBREL",
         "qos2-single-application-delivery",
-        "qos2-health-control-and-single-delivery"
+        "qos2-health-control-and-single-delivery",
+        "qos2-flow-publication",
+        "qos2-flow-new-dup0",
+        "qos2-flow-unique-inflight-ids",
+        "qos2-flow-control-packet",
+        "qos2-flow-single-delivery",
+        "qos2-flow-completed"
       ],
       "captured_wire_checks": [
         "CleanSession=0 reconnect CONNACK session_present=1 decoded from RX frame",
@@ -1353,23 +1462,32 @@
         "bytes",
         "frame",
         "application-delivery",
-        "assertion"
+        "assertion",
+        "connection",
+        "connection-aborted",
+        "proxy-target",
+        "observation",
+        "qos2-flow-start",
+        "qos2-flow-roles",
+        "qos2-flow-phase"
       ],
-      "parent_verifier": "qos2_evidence.check_evidence",
+      "parent_verifier": "reporting.check_pass",
       "positive_oracles": [
         "test_qos2.test_legal_resume_uses_broker_assigned_ids_and_preserves_delivery_state",
-        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel"
+        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel",
+        "test_qos2_flow.test_legal_ack_permutations_independent_ids_reuse_and_repeated_release"
       ],
       "negative_counterexamples": [
         "test_qos2.test_missing_or_duplicate_branch_cannot_pass",
-        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack"
+        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack",
+        "test_qos2_flow.test_publish_after_pubrel_and_pubcomp_before_application_cannot_pass"
       ],
       "allowed_variants": [
         "Broker-assigned subscriber PacketId on clean=0 session resume",
         "Early forwarding before inbound PUBCOMP with no duplicate application delivery",
         "Repeated PUBREL answered with PUBCOMP; PacketId reuse strictly after completion"
       ],
-      "parameter_rationale": "Fixed 3-branch fault-cut + clean-session-reset scenario exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=no-publish-after-pubrel (must_ordinal=0).",
+      "parameter_rationale": "Fixed 4-branch recovery scenario (2 client-to-broker proxy ACK-cut + 2 broker-to-client inbound abort branches) exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=no-publish-after-pubrel (must_ordinal=0). Bound via FLOW-001 qos2_flow_evidence.check_evidence (released flag guard) plus RECOVER-001 AwaitPubComp.",
       "remaining_gaps": [
         "No forbidden frame in the captured selected flow/window; not an unbounded absence or all retry paths proof.",
         "atom review_status=pending"
@@ -1396,7 +1514,19 @@
         "qos2-retransmit-content",
         "qos2-PUBREL",
         "qos2-single-application-delivery",
-        "qos2-health-control-and-single-delivery"
+        "qos2-health-control-and-single-delivery",
+        "qos2-flow-publication",
+        "qos2-flow-new-dup0",
+        "qos2-flow-unique-inflight-ids",
+        "qos2-flow-control-packet",
+        "qos2-flow-single-delivery",
+        "qos2-flow-completed",
+        "qos2-fanout-input-ack",
+        "qos2-fanout-publication",
+        "qos2-fanout-new-publication",
+        "qos2-fanout-output-ack",
+        "qos2-fanout-single-delivery",
+        "qos2-fanout-completed"
       ],
       "captured_wire_checks": [
         "CleanSession=0 reconnect CONNACK session_present=1 decoded from RX frame",
@@ -1414,23 +1544,39 @@
         "bytes",
         "frame",
         "application-delivery",
-        "assertion"
+        "assertion",
+        "connection",
+        "connection-aborted",
+        "proxy-target",
+        "observation",
+        "qos2-flow-start",
+        "qos2-flow-roles",
+        "qos2-flow-phase",
+        "qos2-fanout-start",
+        "qos2-fanout-roles",
+        "qos2-fanout-phase",
+        "qos2-fanout-observation-start",
+        "qos2-fanout-observation"
       ],
-      "parent_verifier": "qos2_evidence.check_evidence",
+      "parent_verifier": "reporting.check_pass",
       "positive_oracles": [
         "test_qos2.test_legal_resume_uses_broker_assigned_ids_and_preserves_delivery_state",
-        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel"
+        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel",
+        "test_qos2_flow.test_legal_ack_permutations_independent_ids_reuse_and_repeated_release",
+        "test_qos2_fanout.test_legal_shared_or_independent_ids_reuse_retransmission_and_early_forwarding"
       ],
       "negative_counterexamples": [
         "test_qos2.test_missing_or_duplicate_branch_cannot_pass",
-        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack"
+        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack",
+        "test_qos2_flow.test_missing_second_outstanding_packet_or_colliding_ids_cannot_pass",
+        "test_qos2_fanout.test_observation_rejects_partial_frame_eof_and_duplicate_onward"
       ],
       "allowed_variants": [
         "Broker-assigned subscriber PacketId on clean=0 session resume",
         "Early forwarding before inbound PUBCOMP with no duplicate application delivery",
         "Repeated PUBREL answered with PUBCOMP; PacketId reuse strictly after completion"
       ],
-      "parameter_rationale": "Fixed 3-branch fault-cut + clean-session-reset scenario exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=pubrec-on-publish (must_ordinal=0).",
+      "parameter_rationale": "Fixed 4-branch recovery scenario (2 client-to-broker proxy ACK-cut + 2 broker-to-client inbound abort branches) exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=pubrec-on-publish (must_ordinal=0).",
       "remaining_gaps": [
         "Wire PUBREC is observed; internal ownership and durable state cannot be inferred solely from the ACK.",
         "atom review_status=pending"
@@ -1456,7 +1602,13 @@
         "qos2-retransmit-content",
         "qos2-PUBREL",
         "qos2-single-application-delivery",
-        "qos2-health-control-and-single-delivery"
+        "qos2-health-control-and-single-delivery",
+        "qos2-fanout-input-ack",
+        "qos2-fanout-publication",
+        "qos2-fanout-new-publication",
+        "qos2-fanout-output-ack",
+        "qos2-fanout-single-delivery",
+        "qos2-fanout-completed"
       ],
       "captured_wire_checks": [
         "CleanSession=0 reconnect CONNACK session_present=1 decoded from RX frame",
@@ -1474,23 +1626,34 @@
         "bytes",
         "frame",
         "application-delivery",
-        "assertion"
+        "assertion",
+        "connection",
+        "connection-aborted",
+        "proxy-target",
+        "observation",
+        "qos2-fanout-start",
+        "qos2-fanout-roles",
+        "qos2-fanout-phase",
+        "qos2-fanout-observation-start",
+        "qos2-fanout-observation"
       ],
-      "parent_verifier": "qos2_evidence.check_evidence",
+      "parent_verifier": "reporting.check_pass",
       "positive_oracles": [
         "test_qos2.test_legal_resume_uses_broker_assigned_ids_and_preserves_delivery_state",
-        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel"
+        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel",
+        "test_qos2_fanout.test_legal_shared_or_independent_ids_reuse_retransmission_and_early_forwarding"
       ],
       "negative_counterexamples": [
         "test_qos2.test_missing_or_duplicate_branch_cannot_pass",
-        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack"
+        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack",
+        "test_qos2_fanout.test_duplicate_input_must_precede_reading_pubrec_and_cannot_be_omitted"
       ],
       "allowed_variants": [
         "Broker-assigned subscriber PacketId on clean=0 session resume",
         "Early forwarding before inbound PUBCOMP with no duplicate application delivery",
         "Repeated PUBREL answered with PUBCOMP; PacketId reuse strictly after completion"
       ],
-      "parameter_rationale": "Fixed 3-branch fault-cut + clean-session-reset scenario exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=repeat-pubrec (must_ordinal=0).",
+      "parameter_rationale": "Fixed 4-branch recovery scenario (2 client-to-broker proxy ACK-cut + 2 broker-to-client inbound abort branches) exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=repeat-pubrec (must_ordinal=0).",
       "remaining_gaps": [
         "One same-connection DUP=1 queued before reading PUBREC plus reconnect repeat; other allowed repeats/flags/interleavings remain.",
         "atom review_status=pending"
@@ -1517,7 +1680,19 @@
         "qos2-retransmit-content",
         "qos2-PUBREL",
         "qos2-single-application-delivery",
-        "qos2-health-control-and-single-delivery"
+        "qos2-health-control-and-single-delivery",
+        "qos2-flow-publication",
+        "qos2-flow-new-dup0",
+        "qos2-flow-unique-inflight-ids",
+        "qos2-flow-control-packet",
+        "qos2-flow-single-delivery",
+        "qos2-flow-completed",
+        "qos2-fanout-input-ack",
+        "qos2-fanout-publication",
+        "qos2-fanout-new-publication",
+        "qos2-fanout-output-ack",
+        "qos2-fanout-single-delivery",
+        "qos2-fanout-completed"
       ],
       "captured_wire_checks": [
         "CleanSession=0 reconnect CONNACK session_present=1 decoded from RX frame",
@@ -1535,23 +1710,39 @@
         "bytes",
         "frame",
         "application-delivery",
-        "assertion"
+        "assertion",
+        "connection",
+        "connection-aborted",
+        "proxy-target",
+        "observation",
+        "qos2-flow-start",
+        "qos2-flow-roles",
+        "qos2-flow-phase",
+        "qos2-fanout-start",
+        "qos2-fanout-roles",
+        "qos2-fanout-phase",
+        "qos2-fanout-observation-start",
+        "qos2-fanout-observation"
       ],
-      "parent_verifier": "qos2_evidence.check_evidence",
+      "parent_verifier": "reporting.check_pass",
       "positive_oracles": [
         "test_qos2.test_legal_resume_uses_broker_assigned_ids_and_preserves_delivery_state",
-        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel"
+        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel",
+        "test_qos2_flow.test_legal_ack_permutations_independent_ids_reuse_and_repeated_release",
+        "test_qos2_fanout.test_legal_shared_or_independent_ids_reuse_retransmission_and_early_forwarding"
       ],
       "negative_counterexamples": [
         "test_qos2.test_missing_or_duplicate_branch_cannot_pass",
-        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack"
+        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack",
+        "test_qos2_flow.test_missing_second_outstanding_packet_or_colliding_ids_cannot_pass",
+        "test_qos2_fanout.test_observation_rejects_partial_frame_eof_and_duplicate_onward"
       ],
       "allowed_variants": [
         "Broker-assigned subscriber PacketId on clean=0 session resume",
         "Early forwarding before inbound PUBCOMP with no duplicate application delivery",
         "Repeated PUBREL answered with PUBCOMP; PacketId reuse strictly after completion"
       ],
-      "parameter_rationale": "Fixed 3-branch fault-cut + clean-session-reset scenario exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=no-duplicate-onward (must_ordinal=1).",
+      "parameter_rationale": "Fixed 4-branch recovery scenario (2 client-to-broker proxy ACK-cut + 2 broker-to-client inbound abort branches) exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=no-duplicate-onward (must_ordinal=1). Recovery deduplication checked by qos2_evidence.receiver_proof, complemented by FLOW-001 and FANOUT-001.",
       "remaining_gaps": [
         "Duplicate original input now has one observed delivery at each of two subscribers; Method A/B internal choice, larger fanout, QoS mixes, overlap and all timing remain.",
         "atom review_status=pending"
@@ -1579,7 +1770,25 @@
         "qos2-retransmit-content",
         "qos2-PUBREL",
         "qos2-single-application-delivery",
-        "qos2-health-control-and-single-delivery"
+        "qos2-health-control-and-single-delivery",
+        "qos2-flow-publication",
+        "qos2-flow-new-dup0",
+        "qos2-flow-unique-inflight-ids",
+        "qos2-flow-control-packet",
+        "qos2-flow-single-delivery",
+        "qos2-flow-completed",
+        "qos2-fanout-input-ack",
+        "qos2-fanout-publication",
+        "qos2-fanout-new-publication",
+        "qos2-fanout-output-ack",
+        "qos2-fanout-single-delivery",
+        "qos2-fanout-completed",
+        "qos2-duplex-publication",
+        "qos2-duplex-new-publication",
+        "qos2-duplex-input-ack",
+        "qos2-duplex-output-ack",
+        "qos2-duplex-single-delivery",
+        "qos2-duplex-completed"
       ],
       "captured_wire_checks": [
         "CleanSession=0 reconnect CONNACK session_present=1 decoded from RX frame",
@@ -1597,23 +1806,47 @@
         "bytes",
         "frame",
         "application-delivery",
-        "assertion"
+        "assertion",
+        "connection",
+        "connection-aborted",
+        "proxy-target",
+        "observation",
+        "qos2-flow-start",
+        "qos2-flow-roles",
+        "qos2-flow-phase",
+        "qos2-fanout-start",
+        "qos2-fanout-roles",
+        "qos2-fanout-phase",
+        "qos2-fanout-observation-start",
+        "qos2-fanout-observation",
+        "qos2-duplex-branch-start",
+        "qos2-duplex-roles",
+        "qos2-duplex-phase",
+        "qos2-duplex-observation-start",
+        "qos2-duplex-observation",
+        "qos2-duplex-branch-completed"
       ],
-      "parent_verifier": "qos2_evidence.check_evidence",
+      "parent_verifier": "reporting.check_pass",
       "positive_oracles": [
         "test_qos2.test_legal_resume_uses_broker_assigned_ids_and_preserves_delivery_state",
-        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel"
+        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel",
+        "test_qos2_flow.test_legal_ack_permutations_independent_ids_reuse_and_repeated_release",
+        "test_qos2_fanout.test_legal_shared_or_independent_ids_reuse_retransmission_and_early_forwarding",
+        "test_qos2_duplex.test_legal_broker_ids_reuse_early_forwarding_retransmission_and_repeated_release"
       ],
       "negative_counterexamples": [
         "test_qos2.test_missing_or_duplicate_branch_cannot_pass",
-        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack"
+        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack",
+        "test_qos2_flow.test_missing_second_outstanding_packet_or_colliding_ids_cannot_pass",
+        "test_qos2_fanout.test_observation_rejects_partial_frame_eof_and_duplicate_onward",
+        "test_qos2_duplex.test_equal_id_does_not_make_pubrec_pubrel_or_pubcomp_interchangeable"
       ],
       "allowed_variants": [
         "Broker-assigned subscriber PacketId on clean=0 session resume",
         "Early forwarding before inbound PUBCOMP with no duplicate application delivery",
         "Repeated PUBREL answered with PUBCOMP; PacketId reuse strictly after completion"
       ],
-      "parameter_rationale": "Fixed 3-branch fault-cut + clean-session-reset scenario exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=pubcomp-on-pubrel (must_ordinal=0).",
+      "parameter_rationale": "Fixed 4-branch recovery scenario (2 client-to-broker proxy ACK-cut + 2 broker-to-client inbound abort branches) exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=pubcomp-on-pubrel (must_ordinal=0).",
       "remaining_gaps": [
         "Selected FLOW repeats PUBREL per ID with individual PUBCOMP; unknown IDs, broader repeats and completion timing remain.",
         "atom review_status=pending"
@@ -1641,7 +1874,25 @@
         "qos2-retransmit-content",
         "qos2-PUBREL",
         "qos2-single-application-delivery",
-        "qos2-health-control-and-single-delivery"
+        "qos2-health-control-and-single-delivery",
+        "qos2-flow-publication",
+        "qos2-flow-new-dup0",
+        "qos2-flow-unique-inflight-ids",
+        "qos2-flow-control-packet",
+        "qos2-flow-single-delivery",
+        "qos2-flow-completed",
+        "qos2-fanout-input-ack",
+        "qos2-fanout-publication",
+        "qos2-fanout-new-publication",
+        "qos2-fanout-output-ack",
+        "qos2-fanout-single-delivery",
+        "qos2-fanout-completed",
+        "qos2-duplex-publication",
+        "qos2-duplex-new-publication",
+        "qos2-duplex-input-ack",
+        "qos2-duplex-output-ack",
+        "qos2-duplex-single-delivery",
+        "qos2-duplex-completed"
       ],
       "captured_wire_checks": [
         "CleanSession=0 reconnect CONNACK session_present=1 decoded from RX frame",
@@ -1659,23 +1910,47 @@
         "bytes",
         "frame",
         "application-delivery",
-        "assertion"
+        "assertion",
+        "connection",
+        "connection-aborted",
+        "proxy-target",
+        "observation",
+        "qos2-flow-start",
+        "qos2-flow-roles",
+        "qos2-flow-phase",
+        "qos2-fanout-start",
+        "qos2-fanout-roles",
+        "qos2-fanout-phase",
+        "qos2-fanout-observation-start",
+        "qos2-fanout-observation",
+        "qos2-duplex-branch-start",
+        "qos2-duplex-roles",
+        "qos2-duplex-phase",
+        "qos2-duplex-observation-start",
+        "qos2-duplex-observation",
+        "qos2-duplex-branch-completed"
       ],
-      "parent_verifier": "qos2_evidence.check_evidence",
+      "parent_verifier": "reporting.check_pass",
       "positive_oracles": [
         "test_qos2.test_legal_resume_uses_broker_assigned_ids_and_preserves_delivery_state",
-        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel"
+        "test_qos2.test_wire_replay_accepts_early_forwarding_id_reuse_and_repeated_pubrel",
+        "test_qos2_flow.test_legal_ack_permutations_independent_ids_reuse_and_repeated_release",
+        "test_qos2_fanout.test_legal_shared_or_independent_ids_reuse_retransmission_and_early_forwarding",
+        "test_qos2_duplex.test_legal_broker_ids_reuse_early_forwarding_retransmission_and_repeated_release"
       ],
       "negative_counterexamples": [
         "test_qos2.test_missing_or_duplicate_branch_cannot_pass",
-        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack"
+        "test_qos2.test_forwarded_ack_cannot_claim_unreceived_ack",
+        "test_qos2_flow.test_missing_second_outstanding_packet_or_colliding_ids_cannot_pass",
+        "test_qos2_fanout.test_observation_rejects_partial_frame_eof_and_duplicate_onward",
+        "test_qos2_duplex.test_equal_id_does_not_make_pubrec_pubrel_or_pubcomp_interchangeable"
       ],
       "allowed_variants": [
         "Broker-assigned subscriber PacketId on clean=0 session resume",
         "Early forwarding before inbound PUBCOMP with no duplicate application delivery",
         "Repeated PUBREL answered with PUBCOMP; PacketId reuse strictly after completion"
       ],
-      "parameter_rationale": "Fixed 3-branch fault-cut + clean-session-reset scenario exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=id-reuse-is-new (must_ordinal=0).",
+      "parameter_rationale": "Fixed 4-branch recovery scenario (2 client-to-broker proxy ACK-cut + 2 broker-to-client inbound abort branches) exercises recovery, retransmission, single-delivery, and cleanup across disconnect. Bound atom=id-reuse-is-new (must_ordinal=0).",
       "remaining_gaps": [
         "New health payload reuses completed incoming ID in two recovery branches and FLOW; other topics/flags/state combinations remain.",
         "atom review_status=pending"
@@ -1690,7 +1965,7 @@
       "source_text": "When Clients make subscriptions with Topic Filters that include wildcards, it is possible for a Client’s subscriptions to overlap so that a published message might match multiple filters. In this case the Server MUST deliver the message to the Client respecting the maximum QoS of all the matching subscriptions [MQTT-3.3.5-1]. In addition, the Server MAY deliver further copies of the message, one for each additional matching subscription and respecting the subscription’s QoS in each case.",
       "source_sha256": "abb71bb0513789be529ebd9d832aab5dedcd72e1e36c1f3d62e6f34a57c72e81",
       "normative_level": "MUST",
-      "applicability": "required",
+      "applicability": "excluded",
       "case_ids": [
         "MQTT311-MIXED-QOS-001"
       ],
@@ -1715,7 +1990,8 @@
         "mixed-vector-completed",
         "bytes",
         "frame",
-        "assertion"
+        "assertion",
+        "connection"
       ],
       "parent_verifier": "mixed_qos_evidence.check_evidence",
       "positive_oracles": [
@@ -1735,7 +2011,9 @@
         "Requires independent semantic approval before normative-map promotion"
       ],
       "evidence_claim": "TargetedEvidenceOnly",
-      "review_status": "pending"
+      "review_status": "pending",
+      "condition": null,
+      "exclusion_rationale": "Overlapping wildcard subscriptions (MQTT-3.3.5-1) are excluded from single-filter MQTT311-MIXED-QOS-001 (mixed_qos.py rejects count != 1) and isolated in diagnostic-only overlap_diagnostic.py under MQTT-T07; single-subscription PASS never implies overlap conformance."
     },
     {
       "id": "MQTT-3.8.4-5",
@@ -1767,7 +2045,8 @@
         "mixed-vector-completed",
         "bytes",
         "frame",
-        "assertion"
+        "assertion",
+        "connection"
       ],
       "parent_verifier": "mixed_qos_evidence.check_evidence",
       "positive_oracles": [
@@ -1787,7 +2066,9 @@
         "Pending independent semantic review"
       ],
       "evidence_claim": "TargetedEvidenceOnly",
-      "review_status": "pending"
+      "review_status": "pending",
+      "condition": null,
+      "exclusion_rationale": null
     },
     {
       "id": "MQTT-3.8.4-6",
@@ -1819,7 +2100,8 @@
         "mixed-vector-completed",
         "bytes",
         "frame",
-        "assertion"
+        "assertion",
+        "connection"
       ],
       "parent_verifier": "mixed_qos_evidence.check_evidence",
       "positive_oracles": [
@@ -1840,7 +2122,9 @@
         "Pending independent semantic review"
       ],
       "evidence_claim": "TargetedEvidenceOnly",
-      "review_status": "pending"
+      "review_status": "pending",
+      "condition": null,
+      "exclusion_rationale": null
     }
   ],
   "internal_obligation_oracles": [
@@ -1913,7 +2197,9 @@
         "upstream-assertion",
         "upstream-lifecycle",
         "upstream-selection",
-        "assertion"
+        "assertion",
+        "bytes",
+        "connection"
       ],
       "parent_verifier": "reporting.check_pass",
       "positive_oracles": [
@@ -1927,7 +2213,7 @@
       ],
       "parameter_rationale": "Combines locked upstream Mosquitto QoS1 cases with local Paho M0 smoke case.",
       "remaining_gaps": [
-        "Direct python-level raw frame capture for UPSTREAM-MOSQ-* relies on broker test harness logs; pending independent review"
+        "adapters.py CapturedSocket captures Python-level raw tx/rx bytes and connection events for UPSTREAM-MOSQ-*, without decoded frame events or a native wire-level protocol rebuilder (MQTT311-PAHO-001 emits paho assertions separately)."
       ],
       "evidence_claim": "TargetedEvidenceOnly",
       "review_status": "pending"
@@ -2001,14 +2287,43 @@
         "bytes",
         "frame",
         "application-delivery",
-        "assertion"
+        "assertion",
+        "connection",
+        "connection-aborted",
+        "proxy-target",
+        "observation",
+        "qos2-flow-start",
+        "qos2-flow-roles",
+        "qos2-flow-phase",
+        "qos2-fanout-start",
+        "qos2-fanout-roles",
+        "qos2-fanout-phase",
+        "qos2-fanout-observation-start",
+        "qos2-fanout-observation",
+        "qos2-duplex-branch-start",
+        "qos2-duplex-roles",
+        "qos2-duplex-phase",
+        "qos2-duplex-observation-start",
+        "qos2-duplex-observation",
+        "qos2-duplex-branch-completed",
+        "upstream-assertion",
+        "upstream-lifecycle",
+        "upstream-selection"
       ],
-      "parent_verifier": "qos2_evidence.check_evidence",
+      "parent_verifier": "reporting.check_pass",
       "positive_oracles": [
-        "test_qos2.test_legal_resume_uses_broker_assigned_ids_and_preserves_delivery_state"
+        "test_qos2.test_legal_resume_uses_broker_assigned_ids_and_preserves_delivery_state",
+        "test_qos2_flow.test_legal_ack_permutations_independent_ids_reuse_and_repeated_release",
+        "test_qos2_fanout.test_legal_shared_or_independent_ids_reuse_retransmission_and_early_forwarding",
+        "test_qos2_duplex.test_legal_broker_ids_reuse_early_forwarding_retransmission_and_repeated_release",
+        "test_runner.test_complete_evidence_can_pass_bounded_gate"
       ],
       "negative_counterexamples": [
-        "test_qos2.test_missing_or_duplicate_branch_cannot_pass"
+        "test_qos2.test_missing_or_duplicate_branch_cannot_pass",
+        "test_qos2_flow.test_missing_second_outstanding_packet_or_colliding_ids_cannot_pass",
+        "test_qos2_fanout.test_delivery_cannot_be_borrowed_from_another_recipient",
+        "test_qos2_duplex.test_equal_id_does_not_make_pubrec_pubrel_or_pubcomp_interchangeable",
+        "test_runner.test_missing_required_assertion_cannot_pass"
       ],
       "allowed_variants": [
         "Local QoS2 recovery/flow/fanout/duplex + locked Mosquitto upstream QoS2 cases"
@@ -2046,20 +2361,25 @@
         "retained-observation",
         "bytes",
         "frame",
-        "application-delivery",
-        "assertion"
+        "connection",
+        "assertion",
+        "upstream-assertion",
+        "upstream-lifecycle",
+        "upstream-selection"
       ],
-      "parent_verifier": "retained.check_evidence",
+      "parent_verifier": "reporting.check_pass",
       "positive_oracles": [
-        "test_retained.test_publish_before_suback_and_identical_qos1_duplicate_are_accepted_and_acked"
+        "test_retained.test_publish_before_suback_and_identical_qos1_duplicate_are_accepted_and_acked",
+        "test_runner.test_complete_evidence_can_pass_bounded_gate"
       ],
       "negative_counterexamples": [
-        "test_retained.test_old_empty_changed_or_unmarked_duplicate_cannot_pass_quiet_window"
+        "test_retained.test_old_empty_changed_or_unmarked_duplicate_cannot_pass_quiet_window",
+        "test_runner.test_missing_required_assertion_cannot_pass"
       ],
       "allowed_variants": [
         "Local retained set/delete + upstream Mosquitto retained keepalive case"
       ],
-      "parameter_rationale": "Covers retain flag, storage, overwrite, empty payload deletion, and 0.4s quiet window.",
+      "parameter_rationale": "Covers retain flag, initial storage, RETAIN=0 preservation, empty payload deletion, and 0.4s quiet window.",
       "remaining_gaps": [
         "Bounded quiet window only; pending independent review"
       ],
@@ -2069,7 +2389,7 @@
     {
       "id": "OBL-311-TOPIC-MATCH",
       "applicability": "conditional",
-      "condition": "MQTT311-SYS-TOPIC-001 requires target broker $SYS topic tree enabled (MQTT-T05)",
+      "condition": "MQTT311-SYS-TOPIC-001 requires target broker $SYS topic tree enabled (MQTT-T05); evaluate_sufficiency() aggregates required_cases (MQTT311-TOPIC-MATCH-001) while keeping conditional_cases tracked via reporting.py.",
       "exclusion_rationale": null,
       "required_cases": [
         "MQTT311-TOPIC-MATCH-001"
@@ -2093,7 +2413,7 @@
         "topic-observation",
         "bytes",
         "frame",
-        "application-delivery",
+        "connection",
         "assertion"
       ],
       "parent_verifier": "topic_evidence.check_evidence",
@@ -2108,7 +2428,7 @@
       ],
       "parameter_rationale": "Separates deterministic wildcard matching from target-dependent $SYS publication availability.",
       "remaining_gaps": [
-        "MQTT-T05 reference Mosquitto $SYS disabled -> MQTT311-SYS-TOPIC-001 remains BLOCKED without offsetting"
+        "MQTT-T05 reference Mosquitto $SYS disabled -> MQTT311-SYS-TOPIC-001 remains BLOCKED without offsetting; evaluate_sufficiency() aggregates required_cases only while reporting.summarize() reports MQTT311-SYS-TOPIC-001 under OBL-311-TOPIC-MATCH."
       ],
       "evidence_claim": "TargetedEvidenceOnly",
       "review_status": "pending"
@@ -2135,7 +2455,9 @@
         "upstream-assertion",
         "upstream-lifecycle",
         "upstream-selection",
-        "assertion"
+        "assertion",
+        "bytes",
+        "connection"
       ],
       "parent_verifier": "reporting.check_pass",
       "positive_oracles": [
@@ -2177,7 +2499,9 @@
         "upstream-assertion",
         "upstream-lifecycle",
         "upstream-selection",
-        "assertion"
+        "assertion",
+        "bytes",
+        "connection"
       ],
       "parent_verifier": "reporting.check_pass",
       "positive_oracles": [
@@ -2187,7 +2511,7 @@
         "test_runner.test_missing_required_assertion_cannot_pass"
       ],
       "allowed_variants": [
-        "Upstream Mosquitto session takeover / clean-session state case"
+        "Upstream Mosquitto CleanSession=0 reconnect subscription recovery case"
       ],
       "parameter_rationale": "Backed by locked UPSTREAM-MOSQ-010 invocation.",
       "remaining_gaps": [
@@ -2218,7 +2542,9 @@
         "upstream-assertion",
         "upstream-lifecycle",
         "upstream-selection",
-        "assertion"
+        "assertion",
+        "bytes",
+        "connection"
       ],
       "parent_verifier": "reporting.check_pass",
       "positive_oracles": [
@@ -2232,7 +2558,7 @@
       ],
       "parameter_rationale": "Backed by locked UPSTREAM-MOSQ-011 and UPSTREAM-MOSQ-012 invocations.",
       "remaining_gaps": [
-        "Upstream-harness assertions only; clean disconnect Will suppression checked via upstream cases"
+        "Upstream-harness assertions only; 07-will-qos0.py tests unexpected TCP close only and does NOT check clean DISCONNECT Will suppression, keepalive expiry, QoS 1/2 Will, or Retained Will."
       ],
       "evidence_claim": "TargetedEvidenceOnly",
       "review_status": "pending"
@@ -2266,7 +2592,8 @@
         "mixed-vector-completed",
         "bytes",
         "frame",
-        "assertion"
+        "assertion",
+        "connection"
       ],
       "parent_verifier": "mixed_qos_evidence.check_evidence",
       "positive_oracles": [

@@ -103,6 +103,12 @@ class OracleSufficiencyTests(unittest.TestCase):
         with self.assertRaises(InputError):
             validate_ledger(missing_excl, catalog=self.catalog)
 
+        missing_mixed_excl = copy.deepcopy(self.ledger)
+        missing_mixed_excl['mixed_qos_draft_oracles'][0]['applicability'] = 'excluded'
+        missing_mixed_excl['mixed_qos_draft_oracles'][0]['exclusion_rationale'] = None
+        with self.assertRaises(InputError):
+            validate_ledger(missing_mixed_excl, catalog=self.catalog)
+
         missing_cond = copy.deepcopy(self.ledger)
         missing_cond['internal_obligation_oracles'][0]['applicability'] = 'conditional'
         missing_cond['internal_obligation_oracles'][0]['condition'] = None
@@ -158,16 +164,20 @@ class OracleSufficiencyTests(unittest.TestCase):
         res_nt = evaluate_sufficiency(self.ledger, outcomes)
         self.assertEqual(res_nt['conformance_verdict'], 'NOT_TESTED')
 
-        # 5. Alternative group: RECOVER fails or is NOT_TESTED, but FLOW+FANOUT+DUPLEX group passes
+        # 5. Alternative group: RECOVER fails or is NOT_TESTED; MQTT-2.3.1-6 passes via FLOW+FANOUT+DUPLEX
+        # while CleanSession=0 reconnect rules (MQTT-3.2.2-2, MQTT-4.4.0-1) stay NOT_TESTED.
         outcomes = [r for r in self._all_passing_outcomes() if r['case_id'] != 'MQTT311-QOS2-RECOVER-001']
-        # Note: other entries referencing RECOVER still count as NOT_TESTED globally,
-        # so isolate a single-entry alternative_groups check via summary item inspection.
         res_alt = evaluate_sufficiency(self.ledger, outcomes)
         by_id = {item['id']: item for item in res_alt['items']}
         self.assertEqual(by_id['MQTT-2.3.1-6']['status'], 'PASS')
+        self.assertEqual(by_id['MQTT-3.2.2-2']['status'], 'NOT_TESTED')
+        self.assertEqual(by_id['MQTT-4.4.0-1']['status'], 'NOT_TESTED')
 
-        # 6. All PASS + validated evidence stays INCONCLUSIVE & Partial without independent human approval
+        # 6. MQTT-3.3.5-1 (overlapping wildcard filters) stays EXCLUDED rather than passing via single-filter matrix
         res_all_ok = evaluate_sufficiency(self.ledger, self._all_passing_outcomes(), independent_approvals=0)
+        by_id_all = {item['id']: item for item in res_all_ok['items']}
+        self.assertEqual(by_id_all['MQTT-3.3.5-1']['status'], 'EXCLUDED')
+        self.assertEqual(res_all_ok['counts']['EXCLUDED'], 1)
         self.assertEqual(res_all_ok['counts']['FAIL'], 0)
         self.assertEqual(res_all_ok['counts']['ERROR'], 0)
         self.assertEqual(res_all_ok['counts']['BLOCKED'], 0)
