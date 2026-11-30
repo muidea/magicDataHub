@@ -4,6 +4,15 @@
 
 ## 1. 线上发行基线档案
 
+### 当前 `master` 依赖基线（对齐上游 `v0.1.0` 正式标签）
+
+- **Workspace 版本**：`0.2.0`（[Cargo.toml](../Cargo.toml#L6)）
+- **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：
+  - `modorch`：`https://github.com/muidea/modorch-rs` @ `336ba20196044e1b81fb2ca297a18b5e258a5800`（`v0.0.3`）
+  - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `4f3b9580642e7e6480187e7eb84bbf71aad68919`（`v0.1.0`）
+  - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `ea4d6b45ddd880185604748722d99697bbfadaeb`（`v0.1.0`）
+- **定制 DuckDB v2.0.0 扩展**：沿用下方 `v0.2.0` 锁定版本（无变更）。
+
 ### `v0.2.0` 锁定基线（9-DB DDL/DML 补齐与跨库时间/会话时区统一）
 
 - **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：

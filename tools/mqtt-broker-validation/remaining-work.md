@@ -30,9 +30,9 @@
 | MQTT-T04 | P1 / 上游依赖与接入决策（依赖闭包校验已落地） | [upstream_audit.py](upstream_audit.py) 已对全量 21 项集成及候选资产（Mosquitto/Paho/EMQX）强制校验 `reuse_grade`、`adaptations`/`evidence_limits`/`next_steps` 决策依据以及 `.py`/`.erl`/`.sh` 依赖路径到锁定源码文件的闭包；[test_upstream_audit.py](tests/test_upstream_audit.py) 已增加负例门禁 | 首批静态盘点与依赖闭包已收口；后续若决定实际接入 Paho/EMQX 候选，再单列许可证、Profile 与运行 Oracle |
 | MQTT-T05 | 环境阻断 / 参考观测 | 锁定 Mosquitto 拒绝客户端写字面 $SYS，缺少正向对照，参考场景BLOCKED；普通可写 $validation 命名空间及两个产品隔离目标已有通过 | 保留独立原因及目标门禁；若需该参考场景通过，另确定合法可控的正向前提并重验。不得改为PASS/N/A/协议违规，也不为全绿放宽产品规则 |
 | MQTT-T07 | P1 / 参考行为差异（已从首轮必需用例剔除，诊断保留） | 锁定Mosquitto 2.0.22在MIXED重叠行呈现确定的注册顺序敏感性：`exact→+→#`仅观测QoS0，`#→+→exact`与`+→#→exact`首先观测QoS2；三种顺序均成功授予0/1/2。原始帧与固定源码的逐订阅QoS及dest_ids去重路径已核对，根因线索已收窄；2026-11-12新增[overlap_diagnostic.py](overlap_diagnostic.py)：`--requests 0,1,2`对锁定Mosquitto 2.0.22复现三种顺序的QoS0/QoS2差异；当前standalone临时实例三种顺序均为1个QoS2副本。输出固定为`diagnostic-only`/`INCONCLUSIVE`，不进入catalog或门禁 | 该行已从首轮必需 catalog 用例剔除，保留为独立诊断；下一出口是上游修复/解释或明确版本处置，并独立复核§3.3.5与§3.8.4语义。不能视参考为真值、改用最小QoS或调配置掩盖，不据此新增产品库缺陷 |
-| MQTT-T06 | P1 / 可复现交付 | `modorch-mqtt` 已推送协议结项提交 `d0ae55f`（含 `F67-01–08` 协议验收闭环），宿主 [Cargo.toml](../../Cargo.toml) 已切换并锁定该 Git revision，工具及宿主本地重验与身份指纹已更新；尚无匹配最新提交的干净远端 CI run、新构建镜像与常驻服务替换 | 推送宿主提交并在干净 checkout/CI 执行三服务、远端/镜像/工作流（`verify.yml` 传入 `mqtt_revision=d0ae55ff3adb3b6364f5e827576d9fb3b79a35ad`），再部署匹配版本并验收；不以版本号或Workflow文件代替执行 |
-| F67-01–08 | 已在协议验收范围结项 | `modorch-mqtt` 的 F6（437/437）与 F7（607/607）+ 18 矩阵/222 组合在 `c367fa4`/`f9474a9`（最终结论于 `d0ae55f`）经三轮 `F67-07` 独立复审（AI 评审、新会话、未参与实现，负责人认可）全部 `Passed`（1,064/1,064），`F67-08` 结项，范围限定于 `acceptance-profile.json` 的 Server 与 `linux-x86_64` | 若受控输入变更需重跑复审；不自动替代 `check-release.py` 的 178 项发布义务或工具侧 `MQTT-T01–T04` 的人工独立审批 |
-| 发布 / SLO | P2 / 独立专项 | 178项发布义务独立批准0；三服务release镜像、代表性负载/长期RSS/吞吐/P99、跨平台/文件系统、硬件断电、安全、magicCommon及远端CI材料不全 | 按库仓库的 `docs/release.md`取得相应真实证据；dev镜像、短测、SIGKILL或协议门禁通过均不能替代这些出口 |
+| MQTT-T06 | P1 / 可复现交付 | 宿主 [Cargo.toml](../../Cargo.toml) 已升级并锁定正式标签 `modorch-mqtt v0.1.0`（`4f3b9580642e7e6480187e7eb84bbf71aad68919`）与 `modorch-fedengine v0.1.0`（`ea4d6b45ddd880185604748722d99697bbfadaeb`），源码身份指纹与本地 `./scripts/check.sh` 均已更新通过；历史 `v0.2.0` OCI 镜像及 `verify-mqtt.yml` 已在远端全绿发布，后续构建新发行版本时将直接基于当前 `master` 上游 `v0.1.0` 基线生成镜像 | 推送宿主对齐提交并确认远端 CI（`verify.yml` / `verify-mqtt.yml`）全绿，后续按需发布新版本镜像 |
+| F67-01–08 | 已在协议验收范围结项 | `modorch-mqtt v0.1.0` 的 F6（437/437）与 F7（607/607）+ 18 矩阵/222 组合已在 `00b4d00`/`4f3b958` 完成 Round 5 独立复审（`independent-reviewer-2026-11-30-v010`）全部 `Passed`（1,064/1,064），`F67-08` 结项，范围限定于 `acceptance-profile.json` 的 Server 与 `linux-x86_64` | 若受控输入变更需重跑复审；不自动替代工具侧 `MQTT-T01–T04` 的人工独立语义审批 |
+| 发布 / SLO | P2 / 宿主联合专项 | `modorch-mqtt v0.1.0` 已在 Linux (`linux-x86_64`) 范围通过 `check-release.py` 全部 178 项发布义务（`UN-008 Passed`，含 600s release 压测 6/6 SLO、`magicCommon` 39/39 跨实现向量、远端 CI 与独立 Agent 回归）；`magicDataHub` 三服务联合 release 镜像长时混合负载及 `macOS`/`Windows`、硬件断电与多文件系统矩阵仍保留为单列延后项 | 三服务联合长时混合负载与延后平台/硬件边界按各自里程碑另行取证，不扩大已签范围 |
 | 后续宿主范围 | 用户已明确后续单列 | MQTT5、Auth/TLS/Storage、WebSocket、Admin及MQTT→SQL业务桥接尚未作为首轮宿主能力验收；库中已有可选实现不等于宿主启用 | 每项先确定显式Profile、配置、资源/鉴权和验收；不自动扩大本轮。Enhanced Authentication/AUTH继续按明确不支持及11项UnsupportedConditional管理，启用时另立任务 |
 
 ## 建议执行顺序
@@ -48,8 +48,8 @@
 - **已收口（选定范围）**：MIXED v1的代码、schema、catalog反向绑定、父进程原始证据、正反例、产品镜像和live入口验证均已闭环；不再作为待开发项。
 - **保留的真实差异**：参考Mosquitto MIXED重叠行存在可复现的注册顺序敏感性（`exact→+→#`缺最高授予QoS2，其他两种顺序首先出现QoS2），作为MQTT-T07诊断跟踪；当前首轮必需门禁不再FAIL；根因线索已收窄到逐订阅入队与同客户端`dest_ids`去重，该差异未归因到magicDataHub产品库，也未修改oracle掩盖。
 - **环境阻断**：MQTT-T05的`$SYS`正向写入继续BLOCKED；不能改成PASS或N/A。
-- **仍开放的P1**：MQTT-T01–T04 的人工独立语义审查（`independent_approvals=0`/`review_status=pending`，实现侧台账、非抵消聚合与依赖闭包已于 2026-11-16 落地）、MQTT-T06 精确版本/干净 CI/匹配部署。
-- **仍开放的P2/后续范围**：发布/SLO（178 项发布义务 0 批准）以及宿主后续可选范围（MQTT5、Auth/TLS/Storage、WebSocket、Admin 和业务桥接）。`modorch-mqtt` 的 F67-01–08 协议验收已在 `d0ae55f` 范围结项。
+- **仍开放的P1**：MQTT-T01–T04 的人工独立语义审查（`independent_approvals=0`/`review_status=pending`，实现侧台账、非抵消聚合与依赖闭包已于 2026-11-16 落地）。
+- **仍开放的P2/后续范围**：宿主三服务联合长时混合负载、延后平台/硬件边界，以及宿主后续可选范围（MQTT5、Auth/TLS/Storage、WebSocket、Admin 和业务桥接）。`modorch-mqtt v0.1.0` 的 F67-01–08（Round 5 1,064/1,064）与 Linux 正式发布门禁（178/178）已于 `4f3b958` 闭环，宿主 `master` 已对齐锁定该正式标签。
 
 ## 2026-11-12 重叠诊断复现
 

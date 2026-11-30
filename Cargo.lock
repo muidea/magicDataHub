@@ -633,7 +633,7 @@ dependencies = [
 
 [[package]]
 name = "datahub-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "datahub-config",
  "modorch",
@@ -646,7 +646,7 @@ dependencies = [
 
 [[package]]
 name = "datahub-config"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "thiserror",
@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "datahub-fedengine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "datahub-app",
  "datahub-config",
@@ -667,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "datahub-mqtt"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "datahub-app",
@@ -681,7 +681,7 @@ dependencies = [
 
 [[package]]
 name = "datahub-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "datahub-app",
  "datahub-config",
@@ -697,7 +697,7 @@ dependencies = [
 
 [[package]]
 name = "datahub-web"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -815,7 +815,7 @@ checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 
 [[package]]
 name = "fedengine-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "datahub-app",
  "datahub-config",
@@ -1395,7 +1395,7 @@ checksum = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c"
 
 [[package]]
 name = "mdh-plugin-init"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1476,7 +1476,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
 dependencies = [
  "axum",
  "modorch",
@@ -1499,7 +1499,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-catalog"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
 dependencies = [
  "modorch",
  "modorch-fedengine-contract",
@@ -1512,7 +1512,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-contract"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
 dependencies = [
  "async-trait",
  "modorch-fedengine-core",
@@ -1524,7 +1524,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-core"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
 dependencies = [
  "chrono",
  "serde",
@@ -1536,7 +1536,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-datasource"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
 dependencies = [
  "modorch",
  "modorch-fedengine-contract",
@@ -1547,7 +1547,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-ddl"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
 dependencies = [
  "modorch-fedengine-contract",
  "modorch-fedengine-core",
@@ -1558,7 +1558,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-duckdb"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
 dependencies = [
  "chrono",
  "duckdb",
@@ -1580,7 +1580,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-management"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
 dependencies = [
  "axum",
  "chrono",
@@ -1606,7 +1606,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-pg-compat"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
 dependencies = [
  "bytes",
  "chrono",
@@ -1623,7 +1623,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-pgwire"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
 dependencies = [
  "bytes",
  "futures",
@@ -1645,7 +1645,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-policy"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
 dependencies = [
  "modorch",
  "modorch-fedengine-contract",
@@ -1657,7 +1657,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-query"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
 dependencies = [
  "modorch",
  "modorch-fedengine-catalog",
@@ -1673,8 +1673,8 @@ dependencies = [
 
 [[package]]
 name = "modorch-mqtt"
-version = "0.1.0-alpha.1"
-source = "git+https://github.com/muidea/modorch-mqtt?rev=ebc502edb12324f563bc06c4bee20c297f84fb0d#ebc502edb12324f563bc06c4bee20c297f84fb0d"
+version = "0.1.0"
+source = "git+https://github.com/muidea/modorch-mqtt?rev=4f3b9580642e7e6480187e7eb84bbf71aad68919#4f3b9580642e7e6480187e7eb84bbf71aad68919"
 dependencies = [
  "modorch",
  "modorch-mqtt-api",
@@ -1685,8 +1685,8 @@ dependencies = [
 
 [[package]]
 name = "modorch-mqtt-api"
-version = "0.1.0-alpha.1"
-source = "git+https://github.com/muidea/modorch-mqtt?rev=ebc502edb12324f563bc06c4bee20c297f84fb0d#ebc502edb12324f563bc06c4bee20c297f84fb0d"
+version = "0.1.0"
+source = "git+https://github.com/muidea/modorch-mqtt?rev=4f3b9580642e7e6480187e7eb84bbf71aad68919#4f3b9580642e7e6480187e7eb84bbf71aad68919"
 dependencies = [
  "bytes",
  "serde",
@@ -1695,8 +1695,8 @@ dependencies = [
 
 [[package]]
 name = "modorch-mqtt-core"
-version = "0.1.0-alpha.1"
-source = "git+https://github.com/muidea/modorch-mqtt?rev=ebc502edb12324f563bc06c4bee20c297f84fb0d#ebc502edb12324f563bc06c4bee20c297f84fb0d"
+version = "0.1.0"
+source = "git+https://github.com/muidea/modorch-mqtt?rev=4f3b9580642e7e6480187e7eb84bbf71aad68919#4f3b9580642e7e6480187e7eb84bbf71aad68919"
 dependencies = [
  "bytes",
  "getrandom 0.3.4",
@@ -1755,7 +1755,7 @@ dependencies = [
 
 [[package]]
 name = "mqtt-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "datahub-app",
  "datahub-config",

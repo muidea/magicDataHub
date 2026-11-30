@@ -1,5 +1,5 @@
 {
-  "lock_sha256": "1d0cb8cad96baf853cecc707cf899a23d5727194e6f753581c2dbb447d54b0f9",
+  "lock_sha256": "c34b3d5571b353245b72e82003a7ecc8d662a5362c00f70d3daa75a79d1541c1",
   "packages": {
     "modorch": {
       "version": "0.0.3",
@@ -26,79 +26,79 @@
     },
     "modorch-fedengine": {
       "version": "0.1.0",
-      "source": "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d",
+      "source": "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb",
       "sha256": "c63076abe011cabd2e964da27bde09509e043850ebbc7706bba2ebc644835f9a",
       "features": []
     },
     "modorch-fedengine-catalog": {
       "version": "0.1.0",
-      "source": "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d",
+      "source": "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb",
       "sha256": "033021597349b6efaf3bbf790e81f5cb7cd253e35e92b001594db96fd65a5759",
       "features": []
     },
     "modorch-fedengine-contract": {
       "version": "0.1.0",
-      "source": "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d",
+      "source": "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb",
       "sha256": "b0758b46be9ec7252c370423830dc73d7de0fcee644bf9fd33c8c7eb0a0aa637",
       "features": []
     },
     "modorch-fedengine-core": {
       "version": "0.1.0",
-      "source": "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d",
+      "source": "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb",
       "sha256": "a4761b80eeefa1f00930a9c29b70d0e16a7be0f739d7a8fca315394a8868ec8f",
       "features": []
     },
     "modorch-fedengine-datasource": {
       "version": "0.1.0",
-      "source": "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d",
+      "source": "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb",
       "sha256": "53bfcee2add2f5475cf3d5a892921ae4d02af38a18209e06d401bd1d4508c27c",
       "features": []
     },
     "modorch-fedengine-ddl": {
       "version": "0.1.0",
-      "source": "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d",
+      "source": "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb",
       "sha256": "a3860d631841a100c45c032221f26d461ca1d96f46cedae4ec666f48789f9085",
       "features": []
     },
     "modorch-fedengine-duckdb": {
       "version": "0.1.0",
-      "source": "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d",
+      "source": "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb",
       "sha256": "5d0b0c11b1373d1cb196e68dc28b1b1c4f22012dd764482d1183cda368c818b0",
       "features": []
     },
     "modorch-fedengine-management": {
       "version": "0.1.0",
-      "source": "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d",
+      "source": "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb",
       "sha256": "b053ac9425be3878fdde7c33da7e116f9a5e1bbdb2603ab1fd9ddbe6847216e4",
       "features": []
     },
     "modorch-fedengine-pg-compat": {
       "version": "0.1.0",
-      "source": "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d",
+      "source": "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb",
       "sha256": "cbc46168a53abb8bc43a3ecb74afe69f3d4fc44dbf8cbc4faa952708691b90a9",
       "features": []
     },
     "modorch-fedengine-pgwire": {
       "version": "0.1.0",
-      "source": "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d",
+      "source": "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb",
       "sha256": "3b753b09430c8daa75c94b2b10fb613168938193f73390be0424b232c9824bde",
       "features": []
     },
     "modorch-fedengine-policy": {
       "version": "0.1.0",
-      "source": "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d",
+      "source": "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb",
       "sha256": "3fe82a1d987961af496fe2ce7be2a014583c00e50d27f3c894f2b40c8ed5a7fc",
       "features": []
     },
     "modorch-fedengine-query": {
       "version": "0.1.0",
-      "source": "git+https://github.com/muidea/modorch-fedengine?rev=e924bb966e8013aa7b69c8270733e23149b0960d#e924bb966e8013aa7b69c8270733e23149b0960d",
+      "source": "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb",
       "sha256": "ff69bdd85f8664785296cfb92e33b6acc79e624cdc7d6c366c970aeba574d5c5",
       "features": []
     },
     "modorch-mqtt": {
-      "version": "0.1.0-alpha.1",
-      "source": "git+https://github.com/muidea/modorch-mqtt?rev=ebc502edb12324f563bc06c4bee20c297f84fb0d#ebc502edb12324f563bc06c4bee20c297f84fb0d",
+      "version": "0.1.0",
+      "source": "git+https://github.com/muidea/modorch-mqtt?rev=4f3b9580642e7e6480187e7eb84bbf71aad68919#4f3b9580642e7e6480187e7eb84bbf71aad68919",
       "sha256": "e2e91591cfd3b3db5662eea52f2aeb71dd4e8bcd1c64255cac219919300859cf",
       "features": [
         "default",
@@ -107,14 +107,14 @@
       ]
     },
     "modorch-mqtt-api": {
-      "version": "0.1.0-alpha.1",
-      "source": "git+https://github.com/muidea/modorch-mqtt?rev=ebc502edb12324f563bc06c4bee20c297f84fb0d#ebc502edb12324f563bc06c4bee20c297f84fb0d",
+      "version": "0.1.0",
+      "source": "git+https://github.com/muidea/modorch-mqtt?rev=4f3b9580642e7e6480187e7eb84bbf71aad68919#4f3b9580642e7e6480187e7eb84bbf71aad68919",
       "sha256": "32aae723452b971650c95acd16de07e2dda5550e0974a96f155f650dd583f47b",
       "features": []
     },
     "modorch-mqtt-core": {
-      "version": "0.1.0-alpha.1",
-      "source": "git+https://github.com/muidea/modorch-mqtt?rev=ebc502edb12324f563bc06c4bee20c297f84fb0d#ebc502edb12324f563bc06c4bee20c297f84fb0d",
+      "version": "0.1.0",
+      "source": "git+https://github.com/muidea/modorch-mqtt?rev=4f3b9580642e7e6480187e7eb84bbf71aad68919#4f3b9580642e7e6480187e7eb84bbf71aad68919",
       "sha256": "534a92c2879d813eccd9abf33091bf7d0ed904c7a368a50c8fc0a8dee2ce740c",
       "features": [
         "default",

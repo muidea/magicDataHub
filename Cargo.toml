@@ -3,7 +3,7 @@ resolver = "3"
 members = ["apps/*", "crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.94"
 license = "MIT"
@@ -12,13 +12,13 @@ repository = "https://github.com/muidea/magicDataHub"
 
 [workspace.dependencies]
 modorch = { version = "=0.0.3", git = "https://github.com/muidea/modorch-rs", rev = "336ba20196044e1b81fb2ca297a18b5e258a5800" }
-modorch-mqtt = { version = "=0.1.0-alpha.1", git = "https://github.com/muidea/modorch-mqtt", rev = "ebc502edb12324f563bc06c4bee20c297f84fb0d", features = ["toml", "mqtt5"] }
-modorch-fedengine = { version = "=0.1.0", git = "https://github.com/muidea/modorch-fedengine", rev = "e924bb966e8013aa7b69c8270733e23149b0960d" }
-datahub-config = { path = "crates/datahub-config", version = "=0.1.0" }
-datahub-app = { path = "crates/datahub-app", version = "=0.1.0" }
-datahub-web = { path = "crates/datahub-web", version = "=0.1.0" }
-datahub-mqtt = { path = "crates/datahub-mqtt", version = "=0.1.0" }
-datahub-fedengine = { path = "crates/datahub-fedengine", version = "=0.1.0" }
+modorch-mqtt = { version = "=0.1.0", git = "https://github.com/muidea/modorch-mqtt", rev = "4f3b9580642e7e6480187e7eb84bbf71aad68919", features = ["toml", "mqtt5"] }
+modorch-fedengine = { version = "=0.1.0", git = "https://github.com/muidea/modorch-fedengine", rev = "ea4d6b45ddd880185604748722d99697bbfadaeb" }
+datahub-config = { path = "crates/datahub-config", version = "=0.2.0" }
+datahub-app = { path = "crates/datahub-app", version = "=0.2.0" }
+datahub-web = { path = "crates/datahub-web", version = "=0.2.0" }
+datahub-mqtt = { path = "crates/datahub-mqtt", version = "=0.2.0" }
+datahub-fedengine = { path = "crates/datahub-fedengine", version = "=0.2.0" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "signal", "time", "sync"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 axum = "0.8"
