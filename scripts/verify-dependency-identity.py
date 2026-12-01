@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-REV = '336ba20196044e1b81fb2ca297a18b5e258a5800'
+REV = '4ae5f3589306f5ec2f4b9c5a2f37a3c3c074b8b6'
 SOURCE = f'git+https://github.com/muidea/modorch-rs?rev={REV}#{REV}'
 
 

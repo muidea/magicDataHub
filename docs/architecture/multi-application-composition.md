@@ -1,6 +1,6 @@
 # 多应用编排
 
-magicDataHub 交付三个固定身份的服务。每个进程只创建一个 Tokio Runtime、一个 Modorch Application；datahub-server 的 MQTT 与 FedEngine 共用该 Application 的 Hub、Registry 和 Scheduler。框架精确固定为 Modorch 0.0.3 / `336ba20196044e1b81fb2ca297a18b5e258a5800`。
+magicDataHub 交付三个固定身份的服务。每个进程只创建一个 Tokio Runtime、一个 Modorch Application；datahub-server 的 MQTT 与 FedEngine 共用该 Application 的 Hub、Registry 和 Scheduler。框架精确固定为 Modorch 0.0.3 / `4ae5f3589306f5ec2f4b9c5a2f37a3c3c074b8b6`。
 
 | Package | 职责 | 业务依赖 |
 |---|---|---|

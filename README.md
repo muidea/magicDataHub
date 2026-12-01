@@ -22,6 +22,6 @@ cargo run -p mqtt-server --locked -- --config config/mqtt-development.toml
 - [线上构建与发布交接清单](~/codespace/magicDataHub/docs/release-checklist.md)
 - [源码提交边界](~/codespace/magicDataHub/docs/git-submission.md)
 
-框架固定 Git `https://github.com/muidea/modorch-rs`，rev `336ba20196044e1b81fb2ca297a18b5e258a5800`。FedEngine 仓库为 `git@github.com:muidea/modorch-fedengine.git`，只作为库交付；所有正式服务和镜像归本项目。
+框架固定 Git `https://github.com/muidea/modorch-rs`，rev `4ae5f3589306f5ec2f4b9c5a2f37a3c3c074b8b6`。FedEngine 仓库为 `git@github.com:muidea/modorch-fedengine.git`，只作为库交付；所有正式服务和镜像归本项目。
 
 三个服务、模块化容器镜像与线上发行流水线已实现，运行镜像支持非 root（65532:65532）、只读根文件系统、独立数据卷及按需 OCI 数据库插件挂载；框架与两业务库已固定正式 Git revision。MQTT→SQL桥接与MQTT可选扩展后续单列。
