@@ -32,7 +32,7 @@ def inspect_image(image, directory, service):
     try:
         run(['docker', 'cp', name + ':/opt/magicdatahub/provenance.json', str(directory / 'provenance.json')])
         provenance = json.loads((directory / 'provenance.json').read_text())
-        assert provenance['service'] == service and provenance['framework_version'] == '0.0.3'
+        assert provenance['service'] == service and provenance['framework_version'] == '0.0.4'
         assert provenance['library_identity'] == json.loads((ROOT / 'scripts/source-identity.json').read_text())
         if service == 'mqtt-server':
             assert provenance['native_files'] == {}

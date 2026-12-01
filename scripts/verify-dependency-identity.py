@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-REV = '4ae5f3589306f5ec2f4b9c5a2f37a3c3c074b8b6'
+REV = '972f10c47086325d27373c54c808192ca61a5e45'
 SOURCE = f'git+https://github.com/muidea/modorch-rs?rev={REV}#{REV}'
 
 
@@ -25,14 +25,14 @@ def verify(graph):
     packages = {p['id']: p for p in graph['packages']}
     nodes = {n['id']: n for n in graph['resolve']['nodes']}
     frameworks = [p for p in packages.values() if p['name'] == 'modorch']
-    if len(frameworks) != 1 or frameworks[0]['version'] != '0.0.3' or frameworks[0]['source'] != SOURCE:
-        raise ValueError('expected unique Modorch 0.0.3 Git identity')
+    if len(frameworks) != 1 or frameworks[0]['version'] != '0.0.4' or frameworks[0]['source'] != SOURCE:
+        raise ValueError('expected unique Modorch 0.0.4 Git identity')
     owned = [p['name'] for p in packages.values() if p['name'] == 'modorch' or p['name'].startswith('modorch-')]
     if len(owned) != len(set(owned)):
         raise ValueError('duplicate orchestration or business package identity')
     for p in packages.values():
         if p['name'].startswith('modorch-') and not p['name'].startswith(('modorch-mqtt', 'modorch-fedengine')):
-            if p['version'] != '0.0.3' or p['source'] != SOURCE:
+            if p['version'] != '0.0.4' or p['source'] != SOURCE:
                 raise ValueError('mixed framework package sources')
 
     def closure(name):
@@ -102,7 +102,7 @@ def main():
     elif json.loads(path.read_text()) != actual:
         raise ValueError('source or lock fingerprint changed; revalidate before refreshing identity')
     local_sources = any(p['source'] is None for p in actual['packages'].values())
-    print(json.dumps({'status': 'Passed', 'framework_version': '0.0.3',
+    print(json.dumps({'status': 'Passed', 'framework_version': '0.0.4',
                       'normal_build_closure_packages': closures,
                       'local_business_sources': local_sources,
                       'remote_reproducibility': 'VerifiedOnline' if os.environ.get('GITHUB_ACTIONS') == 'true' else 'NotRun'}, indent=2))

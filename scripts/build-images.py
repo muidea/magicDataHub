@@ -546,7 +546,7 @@ def main():
 
             provenance = {
                 'service': service,
-                'framework_version': '0.0.3',
+                'framework_version': '0.0.4',
                 'profile': args.profile,
                 'tag': tag_name,
                 'base_image': service_base,

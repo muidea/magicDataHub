@@ -12,7 +12,7 @@ fn main() -> Result<()> {
         }
         Command::Version => {
             println!(
-                "datahub-server {} / Modorch 0.0.3 / development",
+                "datahub-server {} / Modorch 0.0.4 / development",
                 env!("CARGO_PKG_VERSION")
             );
             return Ok(());

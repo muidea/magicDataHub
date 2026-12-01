@@ -12,7 +12,7 @@ fn main() -> Result<()> {
         }
         Command::Version => {
             println!(
-                "mqtt-server {} / Modorch 0.0.3 / development",
+                "mqtt-server {} / Modorch 0.0.4 / development",
                 env!("CARGO_PKG_VERSION")
             );
             return Ok(());

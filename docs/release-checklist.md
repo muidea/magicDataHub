@@ -4,6 +4,15 @@
 
 ## 1. 线上发行基线档案
 
+### `v0.2.1` 锁定基线（全栈升级 `modorch v0.0.4` / `modorch-mqtt v0.1.1` / `modorch-fedengine v0.1.1`）
+
+- **Workspace 版本**：`0.2.1`（[Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L6)）
+- **固定上游 Git revision**（见 [Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L13-L16)）：
+  - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
+  - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
+  - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `2ebfd9aa083b0f34a4c3795b4c890d0fc5c160e8`（`v0.1.1`）
+- **定制 DuckDB v2.0.0 扩展**：沿用下方已验证锁定版本（无变更）。
+
 ### 当前 `master` 依赖基线（对齐上游 `v0.1.0` 正式标签）
 
 - **Workspace 版本**：`0.2.0`（[Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L6)）
