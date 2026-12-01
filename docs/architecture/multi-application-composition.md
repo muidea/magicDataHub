@@ -20,4 +20,4 @@ magicDataHub 交付三个固定身份的服务。每个进程只创建一个 Tok
 
 Unix 信号订阅先于 start 建立，启动期间的信号会保留至启动结束。Ready/Stopping 为单行 JSON，其他日志使用 tracing；未另建未鉴权健康 HTTP 服务。正常 SIGINT/SIGTERM 返回0，应用失败即使清理成功也返回非零。StopIncomplete 持同一个应用、Runtime 和资源反复 checked shutdown；每次 timeout 是等待窗口，不是总退出时限，不自动 force/exit。外部强杀不证明资源已排空，也不允许自动重放未知写入。
 
-当前代码以 Linux x86_64 / Rust 1.94 为开发基线，正式binary远端与联合契约、三个dev镜像原生依赖和只读运行已通过。MQTT 库的 Rust 1.85 MSRV 未在本宿主实跑。发布前仍需包含新接口的业务库真实提交、正式Git依赖、干净远端CI及独立容量证据；本地 path/指纹不能替代远端可复现性。详见[配置](../configuration.md)、[验证边界](../validation.md)与[部署手册](../deployment.md)。
+当前代码以 Linux x86_64 / Rust 1.94 为开发基线，正式binary远端与联合契约、三个dev镜像原生依赖和只读运行已通过。MQTT 库的 Rust 1.85 MSRV 未在本宿主实跑。发布前仍需包含新接口的业务库真实提交、正式Git依赖、干净远端CI及独立容量证据；本地 path/指纹不能替代远端可复现性。详见[配置](~/codespace/magicDataHub/docs/configuration.md)、[验证边界](~/codespace/magicDataHub/docs/validation.md)与[部署手册](~/codespace/magicDataHub/docs/deployment.md)。

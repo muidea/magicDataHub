@@ -30,7 +30,7 @@ Python字节码、编辑器临时文件及已结束测试创建的日志/目录�
 
 ## 验证与仓库顺序
 
-按[验证入口](validation.md)执行对应检查。源码/配置变化执行适用的fmt/check/Clippy/test/doc及真实协议；单纯文档/忽略规则整理核对链接、格式、候选文件与排除规则。完整首次实现基线应保留此前已验证的测试和契约，不因其文件较多而删减。
+按[验证入口](~/codespace/magicDataHub/docs/validation.md)执行对应检查。源码/配置变化执行适用的fmt/check/Clippy/test/doc及真实协议；单纯文档/忽略规则整理核对链接、格式、候选文件与排除规则。完整首次实现基线应保留此前已验证的测试和契约，不因其文件较多而删减。
 
 正式Git集成顺序为：先形成MQTT显式监督入口与FedEngine公开Facade的真实业务库提交，再将宿主切至这些实际Git revision，更新锁/指纹并在干净checkout运行门禁。当前宿主已全部切换为固定 Git revision，可由干净 checkout 直接复现远端构建；若后续本地联调临时切回同级 `path`，提交前必须恢复已推送的业务库 Git revision 并刷新锁文件与源码身份指纹。MQTT与FedEngine也各自提交完整源码/测试/契约/文档及必要Skill快照；FedEngine的旧目录更名和旧服务入口删除必须一并包含。
 

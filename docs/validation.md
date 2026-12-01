@@ -32,7 +32,7 @@ Task与Blocking I/O准入饱和要求明确Backpressure、任务数有界、MQTT
   --duckdb-library-dir /absolute/target/duckdb-download/x86_64-unknown-linux-gnu/v2.0.0
 ```
 
-入口只创建随机名、随机回环端口的一次性PG17.7/MySQL5.7.44容器，不接受用户业务DSN。固定镜像digest、DuckDB2.0.0及扩展校验和见[sources.json](../scripts/acceptance/sources.json)，准备资源见[部署手册](deployment.md)。输出记录平台、三个Git HEAD/dirty、锁/源码身份和实际binary摘要。
+入口只创建随机名、随机回环端口的一次性PG17.7/MySQL5.7.44容器，不接受用户业务DSN。固定镜像digest、DuckDB2.0.0及扩展校验和见[sources.json](~/codespace/magicDataHub/scripts/acceptance/sources.json)，准备资源见[部署手册](~/codespace/magicDataHub/docs/deployment.md)。输出记录平台、三个Git HEAD/dirty、锁/源码身份和实际binary摘要。
 
 正式PG覆盖正确/错误SCRAM、参数/NULL、Portal挂起/续取/Close、CancelRequest和连接复用。真实PG/MySQL执行参数化CRUD、跨源JOIN、CREATE/DROP，与原生客户端对照写入结果并检查目录刷新；对象授权、跨源写和精确DDL能力门禁必须拒绝对应不支持操作。
 
@@ -61,7 +61,7 @@ Task与Blocking I/O准入饱和要求明确Backpressure、任务数有界、MQTT
 
 ## 契约证据门禁
 
-[映射](../tests/contracts/mapping.json)要求每个ID的所有scope证据；[门禁说明](../tests/contracts/README.md)解释真实成功行与进程退出码的关系。runner先要求成功退出，再核对精确`test NAME ... ok`行，不能用单个scope或静态映射放行全部交付。
+[映射](~/codespace/magicDataHub/tests/contracts/mapping.json)要求每个ID的所有scope证据；[门禁说明](~/codespace/magicDataHub/tests/contracts/README.md)解释真实成功行与进程退出码的关系。runner先要求成功退出，再核对精确`test NAME ... ok`行，不能用单个scope或静态映射放行全部交付。
 
 | scope | 规则 |
 |---|---|
@@ -74,13 +74,13 @@ Task与Blocking I/O准入饱和要求明确Backpressure、任务数有界、MQTT
 
 ## 验收边界
 
-已实现的验收限定于Linux x86_64、固定版本数据源、开发profile和受控流量。镜像要求UID65532、只读root、独立数据卷、固定base/native/扩展，并验证真实协议、慢原生I/O和原卷重开。Compose及外部协议探针见[部署手册](deployment.md)。CI在push/PR运行源码与工作流检查，完整镜像构建与插件验证由 `release-images.yml` 在 `v*` 标签或手动触发时直接基于固定 Git revision 在线执行；自动源码检查不能替代联合执行或镜像验收证据。
+已实现的验收限定于Linux x86_64、固定版本数据源、开发profile和受控流量。镜像要求UID65532、只读root、独立数据卷、固定base/native/扩展，并验证真实协议、慢原生I/O和原卷重开。Compose及外部协议探针见[部署手册](~/codespace/magicDataHub/docs/deployment.md)。CI在push/PR运行源码与工作流检查，完整镜像构建与插件验证由 `release-images.yml` 在 `v*` 标签或手动触发时直接基于固定 Git revision 在线执行；自动源码检查不能替代联合执行或镜像验收证据。
 
 生产容量/RSS/长时、release profile、其他平台、永久卡死/MySQL全部故障、完整公网保护、registry发布、MQTT可选扩展及业务桥接继续独立验收。协议冒烟不代表完整规范或性能SLO；Hub逻辑成本不等于进程RSS，StopIncomplete等待窗口不保证总退出期限。
 
 ## 独立 MQTT 黑盒验证
 
-项目内 [tools/mqtt-broker-validation](../tools/mqtt-broker-validation/README.md) 提供受限 MQTT3.1.1 代表性场景、原始帧/Paho/锁定上游 B 类适配、错误对端校准、逐场景进程预算与自有容器清理、运行清单和逐目标门禁。它使用本项目公开开发配置快照和实际不可变 mqtt-server/datahub-server 镜像身份，不构建或发布服务；常驻入口仅执行唯一命名空间的 Paho 功能验证。工具随本项目统一维护，根目录 `.github/workflows/verify-mqtt.yml` 提供源码检查与手动镜像验证；CI 文件存在不代表远端已执行。
+项目内 [tools/mqtt-broker-validation](~/codespace/magicDataHub/tools/mqtt-broker-validation/README.md) 提供受限 MQTT3.1.1 代表性场景、原始帧/Paho/锁定上游 B 类适配、错误对端校准、逐场景进程预算与自有容器清理、运行清单和逐目标门禁。它使用本项目公开开发配置快照和实际不可变 mqtt-server/datahub-server 镜像身份，不构建或发布服务；常驻入口仅执行唯一命名空间的 Paho 功能验证。工具随本项目统一维护，根目录 `.github/workflows/verify-mqtt.yml` 提供源码检查与手动镜像验证；CI 文件存在不代表远端已执行。
 
 产品所选场景可单独设为必需门禁；参考 Mosquitto 的字面 `$SYS` 写入策略阻断仍显示 BLOCKED。场景 PASS 与规范符合性分开：当前仅 23 个稳定用例、9 个内部证据范围，完整官方条款映射/语义与独立审查仍 pending，完整符合性保持 Partial。它补充本项目 `verify-mqtt-service.py` 的宿主与限额验证，不能替代完整规范、容量、扩展或桥接专项。
 
@@ -88,13 +88,13 @@ Task与Blocking I/O准入饱和要求明确Backpressure、任务数有界、MQTT
 
 MQTT 工具已提供两个宿主的版本化 Profile 与 Draft 2020-12 Profile/绑定 schema，执行计划、子进程、原始轨迹与结果均校验声明及有效配置摘要。live 入口只观察网络，配置固定标为 unverified；事件（56 种）、worker 原始结果和汇总 schema 已接入产生端及父进程门禁；顺序、重复 JSON 键/重复计划/结果、计划外结果、旧 run 和未核验证据的 PASS 均会被拒绝。当前代表性用例/义务/目录及 RunManifest/Request schema 也已接入产生端、worker 副作用前、结果接收与汇总；执行摘要、输入快照、计划索引、用例、端点、路径及 ownership 交叉核验，拒绝快照漂移和旧请求覆盖，校验失败仍由父进程自有 journal 清理。完整官方义务/证据模型、官方映射与语义/充分性和独立审查仍待完成，M0/M1 整体保持 Partial。
 
-上游首批审计见工具 [upstream-audit.md](../tools/mqtt-broker-validation/upstream-audit.md)：固定三个 revision、21 项选定资产与逐文件/行引用，现有 12 次 Mosquitto B 类调用逐项绑定；Paho Testing 六项和 EMQX 三项仅为静态候选/参考，未集成执行。源码门禁校验审计 schema 与目录/依赖锁/adapter 绑定；手动镜像 Actions 额外按 commit 获取缺失缓存并核验字节/行引用，不执行候选脚本。根通配 Retained 清理、内部运行时耦合和所见许可证表述均保留明确依据。integrated asset 的路径依赖已核对锁定文件；首批初评仍不等于完整依赖闭包、语义/独立审查或 M1 完成。
+上游首批审计见工具 [upstream-audit.md](~/codespace/magicDataHub/tools/mqtt-broker-validation/upstream-audit.md)：固定三个 revision、21 项选定资产与逐文件/行引用，现有 12 次 Mosquitto B 类调用逐项绑定；Paho Testing 六项和 EMQX 三项仅为静态候选/参考，未集成执行。源码门禁校验审计 schema 与目录/依赖锁/adapter 绑定；手动镜像 Actions 额外按 commit 获取缺失缓存并核验字节/行引用，不执行候选脚本。根通配 Retained 清理、内部运行时耦合和所见许可证表述均保留明确依据。integrated asset 的路径依赖已核对锁定文件；首批初评仍不等于完整依赖闭包、语义/独立审查或 M1 完成。
 
-Retained v2 已补 RETAIN=0 保留旧值、不创建新保留值及合法 QoS1 DUP 的验证，父进程按原始字节重建完整阶段和 ACK/对照/窗口。七个选定官方 ID 的 [原文映射草案](../tools/mqtt-broker-validation/normative-map.md)已绑定固定 OASIS HTML、完整段落和场景版本/断言/阶段；源码门禁核验元数据，手动镜像 Actions 额外核验原文。稳定缺口 MQTT-GAP-001 仅在选定范围实现；共十二份 schema，规范/充分性与独立审查仍 pending，不产生完整符合性结论。
+Retained v2 已补 RETAIN=0 保留旧值、不创建新保留值及合法 QoS1 DUP 的验证，父进程按原始字节重建完整阶段和 ACK/对照/窗口。七个选定官方 ID 的 [原文映射草案](~/codespace/magicDataHub/tools/mqtt-broker-validation/normative-map.md)已绑定固定 OASIS HTML、完整段落和场景版本/断言/阶段；源码门禁核验元数据，手动镜像 Actions 额外核验原文。稳定缺口 MQTT-GAP-001 仅在选定范围实现；共十二份 schema，规范/充分性与独立审查仍 pending，不产生完整符合性结论。
 
 2026-11-10 的 Retained v2 基线：工具 97 项及宿主 15 项测试通过，十二份 schema 通过独立 Draft 2020-12 校验。该轮源码的两个临时隔离镜像、锁定参考及两个常驻网络入口共 57 组执行，56 PASS / 1 BLOCKED / 0 FAIL / 0 ERROR / 0 NOT_TESTED，必需产品/tool/live 门禁退出 0；参考 `$SYS` 正向写入受限仍 BLOCKED。临时镜像不替换常驻部署，live 配置与构建来源仍 unverified，完整 M0/M1 与 F6/F7 保持 Partial。
 
-当前 MQTT 工具剩余交付与建议顺序见[剩余项清单](../tools/mqtt-broker-validation/remaining-work.md)：官方映射、完整义务/证据模型、Oracle充分性、上游资产闭包、参考环境阻断与精确版本/干净CI分别跟踪。前轮清单核对仅重新执行源码门禁及文档检查，未重跑完整e2e，不升级上述限定验证或独立审查状态。
+当前 MQTT 工具剩余交付与建议顺序见[剩余项清单](~/codespace/magicDataHub/tools/mqtt-broker-validation/remaining-work.md)：官方映射、完整义务/证据模型、Oracle充分性、上游资产闭包、参考环境阻断与精确版本/干净CI分别跟踪。前轮清单核对仅重新执行源码门禁及文档检查，未重跑完整e2e，不升级上述限定验证或独立审查状态。
 
 连接v2新增三个有序阶段及本地socket关闭检查；父进程从同一连接原始TX/RX重建完整正常交换，MQTT-GAP-002的旧校验反例已在选定范围修复。连接v2阶段的官方映射为结构版本2、十一个选定ID/八个完整段落（连接四个/Retained七个），仍draft/pending；事件共31种、运行校准十一种。工具105项测试和固定OASIS原文核验已通过。不会将场景自身等待CONNACK的屏障当作所有客户端的规范义务，也不宣称覆盖全部连接拒绝、持久会话、KeepAlive或DISCONNECT行为。
 
@@ -114,7 +114,7 @@ Topic v2本轮完整回归：工具122项、宿主15项测试通过；两个当�
 
 QoS2 v3（3.0.0）在两条Client→Broker恢复分支中，原交换收到PUBCOMP后以同一输入ID发送不同健康载荷，并在读取健康PUBREC前排入同ID的DUP PUBLISH；逐次确认两个PUBREC、完成一次PUBREL/PUBCOMP且健康消息只交付一次。父进程按实际帧核验输入/ACK数量和顺序；Broker初始新PUBLISH另校验DUP=0，订阅侧ID仍由Broker独立分配。128项工具测试和参考QoS2专项通过；这些是工具验证扩展，不是新增库运行时修复。
 
-官方来源模型最新结构版本5：十八个选定编号/十三个完整段落不变，另以inventory-only导入MQTT-4.3.3-1/-2完整引言/ul/li/编号及四段上下文。发送方六项七个MUST、接收方四项五个MUST均保留完整列表项和MUST位置，绑定角色、v3分支、父进程检查和明确剩余项；全部partial-selected-evidence/pending。来源门禁拒绝孤立编号、遗漏/乱序列表、附录汇总替代、错误QoS上下文及原子漏项/批准升级。正式边界见[QoS2复合义务](../tools/mqtt-broker-validation/qos2-obligations.md)；两个父编号不增加已映射数量，十二份schema、35种事件、十一种运行校准不变，完整M0/M1、F6/F7及独立批准状态不升级。
+官方来源模型最新结构版本5：十八个选定编号/十三个完整段落不变，另以inventory-only导入MQTT-4.3.3-1/-2完整引言/ul/li/编号及四段上下文。发送方六项七个MUST、接收方四项五个MUST均保留完整列表项和MUST位置，绑定角色、v3分支、父进程检查和明确剩余项；全部partial-selected-evidence/pending。来源门禁拒绝孤立编号、遗漏/乱序列表、附录汇总替代、错误QoS上下文及原子漏项/批准升级。正式边界见[QoS2复合义务](~/codespace/magicDataHub/tools/mqtt-broker-validation/qos2-obligations.md)；两个父编号不增加已映射数量，十二份schema、35种事件、十一种运行校准不变，完整M0/M1、F6/F7及独立批准状态不升级。
 
 QoS2 v3与复合义务本轮完整回归：工具128项、宿主15项测试通过；两个当前源码临时镜像、锁定参考及两个常驻入口共57组，56 PASS / 1 BLOCKED / 0 FAIL / 0 ERROR / 0 NOT_TESTED，必需产品/tool/live门禁退出0。十二份schema、57份请求/原始结果及8082条事件经独立Draft 2020-12与父进程复核通过；三个隔离目标分别有v3四分支、十六连接、八次应用交付，完成后输入ID复用及重复健康PUBLISH/逐次PUBREC由实际帧约束。源码/输入摘要一致，无中断、超时或清理失败；完整回归54组自有实例/卷/目录已回收，连同两个参考诊断共56组资源均不存在；三个常驻容器ID和运行状态保持不变。参考$SYS前提仍BLOCKED。来源清单导入与选定场景通过不替代完整语义、充分性、干净远端CI、匹配部署或独立批准。
 

@@ -12,7 +12,7 @@
 
 ## 1. 为每个扩展仓库配置 GitHub Actions 发布流水线
 
-将模板 [duckdb-extension-release.yml](../docker/templates/duckdb-extension-release.yml) 复制到每个扩展仓库的 `2.0.0` 分支 `.github/workflows/release-extension.yml`：
+将模板 [duckdb-extension-release.yml](~/codespace/magicDataHub/docker/templates/duckdb-extension-release.yml) 复制到每个扩展仓库的 `2.0.0` 分支 `.github/workflows/release-extension.yml`：
 
 1. 在目标扩展仓（`2.0.0` 分支）中推送标签 `v2.0.0-<short_sha>` 或手动触发工作流；
 2. 流水线在 `ubuntu-24.04` 上运行 `GEN=ninja STATIC_LIBCPP=1 make release`，校验 `ldd` 缺失依赖、ELF 导出 guarded CRUD 与 `*_duckdb_cpp_init` 符号（`nm -D`）以及文件尾标（`v2.0.0`、`linux_amd64`）；
@@ -23,7 +23,7 @@
 
 ## 2. 在 magicDataHub 中更新并锁定扩展 SHA-256
 
-当某扩展仓库发布了新的 GitHub Release 标签（如 `v2.0.0-abc1234567`）后，在 `magicDataHub` 中运行 [update-extension-lock.py](../scripts/update-extension-lock.py) 更新 [sources.json](../scripts/acceptance/sources.json)：
+当某扩展仓库发布了新的 GitHub Release 标签（如 `v2.0.0-abc1234567`）后，在 `magicDataHub` 中运行 [update-extension-lock.py](~/codespace/magicDataHub/scripts/update-extension-lock.py) 更新 [sources.json](~/codespace/magicDataHub/scripts/acceptance/sources.json)：
 
 ```sh
 python3 scripts/update-extension-lock.py --ext postgres --tag v2.0.0-abc1234567
