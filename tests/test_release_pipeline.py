@@ -356,6 +356,24 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
         block = '\n'.join(lines[idx:idx + 4])
         self.assertIn('driver: docker', block)
 
+    def test_dockerfile_and_build_script_declare_platform_oci_baseline(self):
+        dockerfile = (ROOT / 'docker/Dockerfile').read_text(encoding='utf-8')
+        for expected in (
+            'EXPOSE 5432/tcp 8080/tcp 1883/tcp 8083/tcp',
+            'VOLUME ["/opt/magicdatahub/var"]',
+            'USER 65532:65532',
+            'STOPSIGNAL SIGTERM',
+        ):
+            self.assertIn(expected, dockerfile)
+
+        build_script = (ROOT / 'scripts/build-images.py').read_text(encoding='utf-8')
+        for label in (
+            'io.platform.application=magicDataHub',
+            'io.platform.role=service',
+            'io.platform.runtime-provider=dataIntegration',
+        ):
+            self.assertIn(label, build_script)
+
 
 if __name__ == '__main__':
     unittest.main()

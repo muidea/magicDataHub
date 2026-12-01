@@ -35,6 +35,7 @@ fn main() -> Result<()> {
             config.application.name.clone(),
             vec![contrib],
         )?
+        .with_bearer_token_file(config.web.bearer_token_file.clone())
         .register(&mut composition)?;
     } else {
         mqtt_plan.register(&mut composition)?;

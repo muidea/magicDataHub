@@ -1,3 +1,12 @@
+const manageBase = new URL('./', import.meta.url).pathname;
+const appBase = manageBase.endsWith('/manage/')
+  ? manageBase.slice(0, -'manage/'.length)
+  : manageBase;
+const apiBase = `${appBase}api/v1`;
+window.__MDH_BASE_PATH = appBase;
+window.__MDH_MANAGE_BASE = manageBase;
+window.__MDH_API_BASE = apiBase;
+
 const $ = (selector, root = document) => root.querySelector(selector);
 
 function el(tag, attrs = {}, ...children) {
@@ -52,7 +61,7 @@ async function ensureAuthenticated(authRequired) {
   const dialog = $('#auth-dialog');
   const existing = getToken();
   if (existing) {
-    const check = await fetch('/api/v1/auth/verify', {
+    const check = await fetch(`${apiBase}/auth/verify`, {
       cache: 'no-store',
       headers: { Authorization: `Bearer ${existing}` },
     });
@@ -69,7 +78,7 @@ async function ensureAuthenticated(authRequired) {
       const token = $('#auth-token-input').value.trim();
       if (!token) return;
       try {
-        const res = await fetch('/api/v1/auth/verify', {
+        const res = await fetch(`${apiBase}/auth/verify`, {
           cache: 'no-store',
           headers: { Authorization: `Bearer ${token}` },
         });
@@ -141,7 +150,11 @@ function configureBranding(caps) {
     $('#brand-subtitle').textContent = '管理控制台';
     $('#footer-services').textContent = 'MQTT 消息服务 · 会话与连接诊断';
   }
-  $('#app-name-label').textContent = caps.application || '';
+  const labelParts = [caps.application || ''];
+  if (caps.mode === 'integrated') {
+    labelParts.push(`集成:${caps.instance_id || ''}(${caps.namespace_scope || ''})`);
+  }
+  $('#app-name-label').textContent = labelParts.filter(Boolean).join(' · ');
   if (caps.auth_required) {
     const logoutBtn = el('button', {
       type: 'button',
@@ -155,7 +168,7 @@ function configureBranding(caps) {
 async function boot() {
   let caps;
   try {
-    const res = await fetch('/api/v1/capabilities', { cache: 'no-store' });
+    const res = await fetch(`${apiBase}/capabilities`, { cache: 'no-store' });
     caps = await res.json();
   } catch {
     replace($('#content'), el('div', { class: 'empty' }, el('strong', {}, '无法连接管理服务'), '请确认服务已经启动并重试。'));
@@ -174,7 +187,7 @@ async function boot() {
   if (hasFed) {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = '/manage/browser.css';
+    link.href = `${manageBase}browser.css`;
     document.head.appendChild(link);
   }
 
@@ -188,10 +201,10 @@ async function boot() {
   };
 
   if (hasFed) {
-    await import('/manage/app.js');
+    await import(`${manageBase}app.js`);
   }
   if (hasMqtt) {
-    await import('/manage/mqtt.js');
+    await import(`${manageBase}mqtt.js`);
     if (!hasFed) {
       document.querySelectorAll('[data-page]').forEach(node => {
         node.addEventListener('click', () => window.__MDH_MQTT?.activate(node.dataset.page));

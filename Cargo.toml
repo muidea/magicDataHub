@@ -12,8 +12,8 @@ repository = "https://github.com/muidea/magicDataHub"
 
 [workspace.dependencies]
 modorch = { version = "=0.0.3", git = "https://github.com/muidea/modorch-rs", rev = "336ba20196044e1b81fb2ca297a18b5e258a5800" }
-modorch-mqtt = { version = "=0.1.0", git = "https://github.com/muidea/modorch-mqtt", rev = "4f3b9580642e7e6480187e7eb84bbf71aad68919", features = ["toml", "mqtt5"] }
-modorch-fedengine = { version = "=0.1.0", git = "https://github.com/muidea/modorch-fedengine", rev = "ea4d6b45ddd880185604748722d99697bbfadaeb" }
+modorch-mqtt = { version = "=0.1.0", git = "https://github.com/muidea/modorch-mqtt", rev = "b7ea1bce557ebc95a40165decd7c2c92d751a6bb", features = ["toml", "mqtt5", "websocket"] }
+modorch-fedengine = { version = "=0.1.0", git = "https://github.com/muidea/modorch-fedengine", rev = "3905e95d3bacb47d26774753b183ee49af23013c" }
 datahub-config = { path = "crates/datahub-config", version = "=0.2.0" }
 datahub-app = { path = "crates/datahub-app", version = "=0.2.0" }
 datahub-web = { path = "crates/datahub-web", version = "=0.2.0" }
@@ -23,6 +23,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-uti
 tokio-util = { version = "0.7", features = ["rt"] }
 axum = "0.8"
 async-trait = "0.1"
+bytes = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 sha2 = "0.10"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

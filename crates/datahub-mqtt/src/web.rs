@@ -1,9 +1,10 @@
+use crate::auth::{CredentialRole, TenantMqttRegistry, UpsertCredential, parse_protocol_labels};
 use axum::{
     Json, Router,
-    extract::{Query, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use modorch::{
     ComponentConfig, ComponentDescriptor, ComponentRef, Destination, ExternalEventHub,
@@ -115,6 +116,15 @@ fn request_cost(request: &AdminRequest) -> usize {
         AdminRequest::ListActiveTopics { search, .. } => {
             256 + search.as_ref().map_or(0, String::len)
         }
+        AdminRequest::DisconnectByPrincipal {
+            domain,
+            subject,
+            endpoint_id,
+        } => {
+            256 + domain.len()
+                + subject.as_ref().map_or(0, String::len)
+                + endpoint_id.as_ref().map_or(0, String::len)
+        }
         AdminRequest::AdminPublish { topic, payload, .. } => 256 + topic.len() + payload.len(),
         AdminRequest::BrokerStats | AdminRequest::ListEvents { .. } => 256,
     }
@@ -157,10 +167,19 @@ impl SerialHandler for BridgeHandler {
 struct MqttWebState {
     capability: Arc<()>,
     hub: ExternalEventHub,
+    registry: Option<Arc<TenantMqttRegistry>>,
 }
 
-pub(crate) fn router(capability: Arc<()>, hub: ExternalEventHub) -> Router {
-    let state = MqttWebState { capability, hub };
+pub(crate) fn router(
+    capability: Arc<()>,
+    hub: ExternalEventHub,
+    registry: Option<Arc<TenantMqttRegistry>>,
+) -> Router {
+    let state = MqttWebState {
+        capability,
+        hub,
+        registry,
+    };
     Router::new()
         .route("/manage/mqtt.js", get(mqtt_javascript))
         .route("/api/v1/mqtt/stats", get(get_stats))
@@ -178,6 +197,41 @@ pub(crate) fn router(capability: Arc<()>, hub: ExternalEventHub) -> Router {
         )
         .route("/api/v1/mqtt/retained/detail", get(get_retained_detail))
         .route("/api/v1/mqtt/publish", post(post_admin_publish))
+        .route(
+            "/api/v1/namespaces/{ns}/mqtt/domain",
+            get(ns_get_domain).put(ns_put_domain),
+        )
+        .route(
+            "/api/v1/namespaces/{ns}/mqtt/credentials",
+            get(ns_list_credentials),
+        )
+        .route(
+            "/api/v1/namespaces/{ns}/mqtt/credentials/{username}",
+            put(ns_upsert_credential).delete(ns_delete_credential),
+        )
+        .route("/api/v1/namespaces/{ns}/mqtt/stats", get(ns_get_stats))
+        .route("/api/v1/namespaces/{ns}/mqtt/clients", get(ns_get_clients))
+        .route("/api/v1/namespaces/{ns}/mqtt/session", get(ns_get_session))
+        .route(
+            "/api/v1/namespaces/{ns}/mqtt/subscriptions",
+            get(ns_get_subscriptions),
+        )
+        .route(
+            "/api/v1/namespaces/{ns}/mqtt/disconnect",
+            post(ns_post_disconnect),
+        )
+        .route(
+            "/api/v1/namespaces/{ns}/mqtt/topics/filters",
+            get(ns_get_topic_filters),
+        )
+        .route(
+            "/api/v1/namespaces/{ns}/mqtt/topics/active",
+            get(ns_get_active_topics),
+        )
+        .route(
+            "/api/v1/namespaces/{ns}/mqtt/retained",
+            get(ns_get_retained_list),
+        )
         .with_state(state)
 }
 
@@ -622,6 +676,547 @@ async fn post_admin_publish(
         |reply| match reply {
             AdminReply::Published { matched_sessions } => {
                 Some(json!({ "matched_sessions": matched_sessions }))
+            }
+            _ => None,
+        },
+    )
+    .await
+}
+
+fn require_registry<'a>(
+    state: &'a MqttWebState,
+    ns: &str,
+) -> std::result::Result<&'a Arc<TenantMqttRegistry>, Box<Response>> {
+    let Some(registry) = &state.registry else {
+        return Err(Box::new(api_error(
+            StatusCode::NOT_FOUND,
+            "tenant MQTT registry is only active in integrated mode",
+            "NAMESPACE_NOT_AVAILABLE",
+        )));
+    };
+    if !registry.platform().allows_namespace(ns) {
+        return Err(Box::new(api_error(
+            StatusCode::FORBIDDEN,
+            "namespace is outside platform namespaceScope",
+            "NAMESPACE_OUT_OF_SCOPE",
+        )));
+    }
+    Ok(registry)
+}
+
+async fn ns_get_domain(State(state): State<MqttWebState>, Path(ns): Path<String>) -> Response {
+    let registry = match require_registry(&state, &ns) {
+        Ok(reg) => reg,
+        Err(resp) => return *resp,
+    };
+    (StatusCode::OK, Json(registry.get_domain(&ns))).into_response()
+}
+
+#[derive(Deserialize)]
+struct UpdateDomainBody {
+    enabled: bool,
+    allowed_protocols: Option<Vec<String>>,
+}
+
+async fn ns_put_domain(
+    State(state): State<MqttWebState>,
+    Path(ns): Path<String>,
+    Json(body): Json<UpdateDomainBody>,
+) -> Response {
+    let registry = match require_registry(&state, &ns) {
+        Ok(reg) => reg,
+        Err(resp) => return *resp,
+    };
+    let parsed_protocols = match body.allowed_protocols.as_deref() {
+        Some(labels) => match parse_protocol_labels(labels) {
+            Ok(parsed) => Some(parsed),
+            Err(msg) => return api_error(StatusCode::BAD_REQUEST, msg, "BAD_REQUEST"),
+        },
+        None => None,
+    };
+    let updated = match registry.set_domain(&ns, body.enabled, parsed_protocols) {
+        Ok(view) => view,
+        Err(msg) => return api_error(StatusCode::BAD_REQUEST, msg, "BAD_REQUEST"),
+    };
+    let disconnected = if !body.enabled {
+        match call_admin(
+            &state,
+            AdminRequest::DisconnectByPrincipal {
+                domain: ns.clone(),
+                subject: None,
+                endpoint_id: None,
+            },
+        )
+        .await
+        {
+            Ok(AdminReply::DisconnectedCount(count)) => count,
+            Ok(_) => return unexpected_reply(),
+            Err(resp) => return resp,
+        }
+    } else {
+        0
+    };
+    (
+        StatusCode::OK,
+        Json(json!({ "domain": updated, "disconnected_sessions": disconnected })),
+    )
+        .into_response()
+}
+
+async fn ns_list_credentials(
+    State(state): State<MqttWebState>,
+    Path(ns): Path<String>,
+) -> Response {
+    let registry = match require_registry(&state, &ns) {
+        Ok(reg) => reg,
+        Err(resp) => return *resp,
+    };
+    (
+        StatusCode::OK,
+        Json(json!({ "items": registry.list_credentials(&ns) })),
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpsertCredentialBody {
+    password: Option<String>,
+    #[serde(default)]
+    role: CredentialRole,
+    #[serde(default = "default_enabled")]
+    enabled: bool,
+    allowed_protocols: Option<Vec<String>>,
+}
+
+fn default_enabled() -> bool {
+    true
+}
+
+async fn ns_upsert_credential(
+    State(state): State<MqttWebState>,
+    Path((ns, username)): Path<(String, String)>,
+    Json(body): Json<UpsertCredentialBody>,
+) -> Response {
+    let registry = match require_registry(&state, &ns) {
+        Ok(reg) => reg,
+        Err(resp) => return *resp,
+    };
+    let parsed_protocols = match body.allowed_protocols.as_deref() {
+        Some(labels) => match parse_protocol_labels(labels) {
+            Ok(parsed) => Some(parsed),
+            Err(msg) => return api_error(StatusCode::BAD_REQUEST, msg, "BAD_REQUEST"),
+        },
+        None => None,
+    };
+    let view = match registry.upsert_credential(
+        &ns,
+        UpsertCredential {
+            username: &username,
+            password: body.password.as_deref(),
+            role: body.role,
+            enabled: body.enabled,
+            allowed_protocols: parsed_protocols,
+        },
+    ) {
+        Ok(view) => view,
+        Err(msg) => return api_error(StatusCode::BAD_REQUEST, msg, "BAD_REQUEST"),
+    };
+    if !body.enabled || body.password.is_some() || body.role == CredentialRole::ReadOnly {
+        let _ = call_admin(
+            &state,
+            AdminRequest::DisconnectByPrincipal {
+                domain: ns,
+                subject: Some(username),
+                endpoint_id: None,
+            },
+        )
+        .await;
+    }
+    (StatusCode::OK, Json(json!({ "credential": view }))).into_response()
+}
+
+async fn ns_delete_credential(
+    State(state): State<MqttWebState>,
+    Path((ns, username)): Path<(String, String)>,
+) -> Response {
+    let registry = match require_registry(&state, &ns) {
+        Ok(reg) => reg,
+        Err(resp) => return *resp,
+    };
+    let removed = match registry.delete_credential(&ns, &username) {
+        Ok(removed) => removed,
+        Err(msg) => return api_error(StatusCode::BAD_REQUEST, msg, "BAD_REQUEST"),
+    };
+    let disconnected = match call_admin(
+        &state,
+        AdminRequest::DisconnectByPrincipal {
+            domain: ns,
+            subject: Some(username),
+            endpoint_id: None,
+        },
+    )
+    .await
+    {
+        Ok(AdminReply::DisconnectedCount(count)) => count,
+        Ok(_) => return unexpected_reply(),
+        Err(resp) => return resp,
+    };
+    (
+        StatusCode::OK,
+        Json(json!({ "deleted": removed, "disconnected_sessions": disconnected })),
+    )
+        .into_response()
+}
+
+async fn ns_get_stats(State(state): State<MqttWebState>, Path(ns): Path<String>) -> Response {
+    let registry = match require_registry(&state, &ns) {
+        Ok(reg) => reg,
+        Err(resp) => return *resp,
+    };
+    let domain = registry.get_domain(&ns);
+    call_json(&state, AdminRequest::BrokerStats, |reply| match reply {
+        AdminReply::Stats(stats) => Some(json!({ "domain": domain, "broker": stats })),
+        _ => None,
+    })
+    .await
+}
+
+async fn ns_get_clients(
+    State(state): State<MqttWebState>,
+    Path(ns): Path<String>,
+    Query(q): Query<ClientsQuery>,
+) -> Response {
+    if let Err(resp) = require_registry(&state, &ns) {
+        return *resp;
+    }
+    let limit = q.limit.unwrap_or(50).clamp(1, 256);
+    let search = q
+        .search
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("")
+        .to_lowercase();
+    let online_only = q.online_only.unwrap_or(false);
+    let mut cursor = q.after;
+    let mut matched = Vec::with_capacity(limit);
+    let mut next_cursor = None;
+    for _ in 0..8 {
+        match call_admin(
+            &state,
+            AdminRequest::ListClients {
+                after: cursor,
+                limit: 128,
+            },
+        )
+        .await
+        {
+            Ok(AdminReply::Clients { items, next }) => {
+                for item in items {
+                    if item.owner.domain != ns {
+                        continue;
+                    }
+                    let is_online = !online_only || item.online;
+                    let matches_search = search.is_empty()
+                        || item.client_id.to_lowercase().contains(&search)
+                        || item.owner.subject.to_lowercase().contains(&search);
+                    if is_online && matches_search {
+                        matched.push(item);
+                        if matched.len() == limit {
+                            break;
+                        }
+                    }
+                }
+                next_cursor = next.clone();
+                if matched.len() >= limit || next.is_none() {
+                    break;
+                }
+                cursor = next;
+            }
+            Ok(_) => return unexpected_reply(),
+            Err(resp) => return resp,
+        }
+    }
+    (
+        StatusCode::OK,
+        Json(json!({ "items": matched, "next": next_cursor })),
+    )
+        .into_response()
+}
+
+async fn ns_get_session(
+    State(state): State<MqttWebState>,
+    Path(ns): Path<String>,
+    Query(q): Query<SessionQuery>,
+) -> Response {
+    if let Err(resp) = require_registry(&state, &ns) {
+        return *resp;
+    }
+    match call_admin(
+        &state,
+        AdminRequest::GetSession {
+            client_id: q.client_id,
+        },
+    )
+    .await
+    {
+        Ok(AdminReply::Session(Some(session))) if session.owner.domain == ns => {
+            (StatusCode::OK, Json(json!({ "session": session }))).into_response()
+        }
+        Ok(AdminReply::Session(_)) => api_error(
+            StatusCode::NOT_FOUND,
+            "session not found in namespace",
+            "NOT_FOUND",
+        ),
+        Ok(_) => unexpected_reply(),
+        Err(resp) => resp,
+    }
+}
+
+async fn ns_get_subscriptions(
+    State(state): State<MqttWebState>,
+    Path(ns): Path<String>,
+    Query(q): Query<SubscriptionsQuery>,
+) -> Response {
+    if let Err(resp) = require_registry(&state, &ns) {
+        return *resp;
+    }
+    match call_admin(
+        &state,
+        AdminRequest::GetSession {
+            client_id: q.client_id.clone(),
+        },
+    )
+    .await
+    {
+        Ok(AdminReply::Session(Some(s))) if s.owner.domain == ns => {}
+        Ok(AdminReply::Session(_)) => {
+            return api_error(
+                StatusCode::NOT_FOUND,
+                "session not found in namespace",
+                "NOT_FOUND",
+            );
+        }
+        Ok(_) => return unexpected_reply(),
+        Err(resp) => return resp,
+    }
+    let limit = q.limit.unwrap_or(100).clamp(1, 256);
+    let prefix = format!("{ns}/");
+    call_json(
+        &state,
+        AdminRequest::ListSubscriptions {
+            client_id: q.client_id,
+            after: q.after,
+            limit,
+        },
+        |reply| match reply {
+            AdminReply::Subscriptions { items, next } => {
+                let items: Vec<_> = items
+                    .into_iter()
+                    .map(|mut s| {
+                        s.filter = s
+                            .filter
+                            .strip_prefix(&prefix)
+                            .unwrap_or(&s.filter)
+                            .to_owned();
+                        s
+                    })
+                    .collect();
+                Some(json!({ "items": items, "next": next }))
+            }
+            _ => None,
+        },
+    )
+    .await
+}
+
+#[derive(Deserialize)]
+struct TenantDisconnectBody {
+    client_id: Option<String>,
+    connection_id: Option<u64>,
+    subject: Option<String>,
+    endpoint_id: Option<String>,
+}
+
+async fn ns_post_disconnect(
+    State(state): State<MqttWebState>,
+    Path(ns): Path<String>,
+    Json(body): Json<TenantDisconnectBody>,
+) -> Response {
+    if let Err(resp) = require_registry(&state, &ns) {
+        return *resp;
+    }
+    if let Some(client_id) = body.client_id {
+        let Some(connection_id) = body.connection_id else {
+            return api_error(
+                StatusCode::BAD_REQUEST,
+                "connection_id is required with client_id",
+                "BAD_REQUEST",
+            );
+        };
+        match call_admin(
+            &state,
+            AdminRequest::GetSession {
+                client_id: client_id.clone(),
+            },
+        )
+        .await
+        {
+            Ok(AdminReply::Session(Some(s))) if s.owner.domain == ns => {}
+            Ok(AdminReply::Session(_)) => {
+                return api_error(
+                    StatusCode::NOT_FOUND,
+                    "session not found in namespace",
+                    "NOT_FOUND",
+                );
+            }
+            Ok(_) => return unexpected_reply(),
+            Err(resp) => return resp,
+        }
+        return call_json(
+            &state,
+            AdminRequest::DisconnectClient {
+                client_id,
+                expected_connection_id: connection_id,
+            },
+            |reply| match reply {
+                AdminReply::Disconnected(disconnected) => {
+                    Some(json!({ "disconnected": disconnected }))
+                }
+                _ => None,
+            },
+        )
+        .await;
+    }
+    if body.subject.is_none() && body.endpoint_id.is_none() {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "provide client_id+connection_id or subject/endpoint_id",
+            "BAD_REQUEST",
+        );
+    }
+    call_json(
+        &state,
+        AdminRequest::DisconnectByPrincipal {
+            domain: ns,
+            subject: body.subject,
+            endpoint_id: body.endpoint_id,
+        },
+        |reply| match reply {
+            AdminReply::DisconnectedCount(count) => Some(json!({ "disconnected_count": count })),
+            _ => None,
+        },
+    )
+    .await
+}
+
+async fn ns_get_topic_filters(
+    State(state): State<MqttWebState>,
+    Path(ns): Path<String>,
+    Query(q): Query<TopicFiltersQuery>,
+) -> Response {
+    if let Err(resp) = require_registry(&state, &ns) {
+        return *resp;
+    }
+    let prefix = format!("{ns}/");
+    let limit = q.limit.unwrap_or(100).clamp(1, 256);
+    let search = q
+        .search
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("")
+        .to_lowercase();
+    call_json(
+        &state,
+        AdminRequest::ListTopicFilters {
+            after: q.after,
+            limit,
+        },
+        |reply| match reply {
+            AdminReply::TopicFilters { items, next } => {
+                let filtered: Vec<_> = items
+                    .into_iter()
+                    .filter_map(|mut item| {
+                        let stripped = item.filter.strip_prefix(&prefix)?.to_owned();
+                        if !search.is_empty() && !stripped.to_lowercase().contains(&search) {
+                            return None;
+                        }
+                        item.filter = stripped;
+                        Some(item)
+                    })
+                    .collect();
+                Some(json!({ "items": filtered, "next": next }))
+            }
+            _ => None,
+        },
+    )
+    .await
+}
+
+async fn ns_get_active_topics(
+    State(state): State<MqttWebState>,
+    Path(ns): Path<String>,
+    Query(q): Query<ActiveTopicsQuery>,
+) -> Response {
+    if let Err(resp) = require_registry(&state, &ns) {
+        return *resp;
+    }
+    let prefix = format!("{ns}/");
+    let limit = q.limit.unwrap_or(100).clamp(1, 256);
+    call_json(
+        &state,
+        AdminRequest::ListActiveTopics {
+            search: q.search,
+            limit,
+        },
+        |reply| match reply {
+            AdminReply::ActiveTopics(items) => {
+                let filtered: Vec<_> = items
+                    .into_iter()
+                    .filter_map(|mut item| {
+                        item.topic = item.topic.strip_prefix(&prefix)?.to_owned();
+                        Some(item)
+                    })
+                    .collect();
+                Some(json!({ "items": filtered }))
+            }
+            _ => None,
+        },
+    )
+    .await
+}
+
+async fn ns_get_retained_list(
+    State(state): State<MqttWebState>,
+    Path(ns): Path<String>,
+    Query(q): Query<RetainedQuery>,
+) -> Response {
+    if let Err(resp) = require_registry(&state, &ns) {
+        return *resp;
+    }
+    let prefix = format!("{ns}/");
+    let full_prefix = match q.prefix.as_deref() {
+        Some(p) if !p.is_empty() => format!("{prefix}{}", p.trim_start_matches('/')),
+        _ => prefix.clone(),
+    };
+    let limit = q.limit.unwrap_or(100).clamp(1, 256);
+    call_json(
+        &state,
+        AdminRequest::ListRetained {
+            prefix: Some(full_prefix),
+            after: q.after,
+            limit,
+        },
+        |reply| match reply {
+            AdminReply::RetainedList { items, next } => {
+                let items: Vec<_> = items
+                    .into_iter()
+                    .filter_map(|mut item| {
+                        item.topic = item.topic.strip_prefix(&prefix)?.to_owned();
+                        Some(item)
+                    })
+                    .collect();
+                Some(json!({ "items": items, "next": next }))
             }
             _ => None,
         },

@@ -7,10 +7,11 @@ use axum::{
     extract::State,
     http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header},
     middleware::{self, Next},
-    response::{IntoResponse, Response},
+    response::{IntoResponse, Redirect, Response},
     routing::get,
 };
 use datahub_app::{Composition, Demand, Endpoint, Result, invalid};
+use datahub_config::{Mode, PlatformRuntime, namespace_scope_allows, read_secret_file};
 use modorch::{
     ComponentConfig, ComponentDescriptor, ComponentRef, FrameworkError, FrameworkResult, Initiator,
     InitiatorFactory, Lifecycle, RuntimeContext, SetupContext, ShutdownContext,
@@ -20,7 +21,11 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
     net::SocketAddr,
-    sync::{Arc, Mutex},
+    path::PathBuf,
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 use tokio::net::TcpSocket;
 use tokio_util::sync::CancellationToken;
@@ -53,6 +58,8 @@ impl WebListenerStatus {
 pub struct WebGatewayPlan {
     listen: SocketAddr,
     bearer_token_env: Option<String>,
+    bearer_token_file: Option<PathBuf>,
+    platform: Option<PlatformRuntime>,
     application_name: String,
     contributions: Vec<WebContribution>,
 }
@@ -72,9 +79,21 @@ impl WebGatewayPlan {
         Ok(Self {
             listen,
             bearer_token_env,
+            bearer_token_file: None,
+            platform: None,
             application_name,
             contributions,
         })
+    }
+
+    pub fn with_bearer_token_file(mut self, file: Option<PathBuf>) -> Self {
+        self.bearer_token_file = file;
+        self
+    }
+
+    pub fn with_platform(mut self, platform: Option<PlatformRuntime>) -> Self {
+        self.platform = platform;
+        self
     }
 
     pub fn register(self, composition: &mut Composition) -> Result<Arc<WebListenerStatus>> {
@@ -90,6 +109,8 @@ impl WebGatewayPlan {
         let factory = WebGatewayFactory {
             listen: self.listen,
             bearer_token_env: self.bearer_token_env,
+            bearer_token_file: self.bearer_token_file,
+            platform: self.platform,
             application_name: self.application_name,
             services,
             contributions: self.contributions,
@@ -117,6 +138,8 @@ impl WebGatewayPlan {
 struct WebGatewayFactory {
     listen: SocketAddr,
     bearer_token_env: Option<String>,
+    bearer_token_file: Option<PathBuf>,
+    platform: Option<PlatformRuntime>,
     application_name: String,
     services: Vec<&'static str>,
     contributions: Vec<WebContribution>,
@@ -141,12 +164,15 @@ impl InitiatorFactory for WebGatewayFactory {
         Ok(Box::new(WebGatewayInitiator {
             listen: self.listen,
             bearer_token_env: self.bearer_token_env.clone(),
+            bearer_token_file: self.bearer_token_file.clone(),
+            platform: self.platform.clone(),
             application_name: self.application_name.clone(),
             services: self.services.clone(),
             contributions: self.contributions.clone(),
             status: Arc::clone(&self.status),
             socket: None,
             token_sha256: None,
+            ready: Arc::new(AtomicBool::new(false)),
             stop: CancellationToken::new(),
         }))
     }
@@ -155,19 +181,33 @@ impl InitiatorFactory for WebGatewayFactory {
 struct WebGatewayInitiator {
     listen: SocketAddr,
     bearer_token_env: Option<String>,
+    bearer_token_file: Option<PathBuf>,
+    platform: Option<PlatformRuntime>,
     application_name: String,
     services: Vec<&'static str>,
     contributions: Vec<WebContribution>,
     status: Arc<WebListenerStatus>,
     socket: Option<TcpSocket>,
     token_sha256: Option<[u8; 32]>,
+    ready: Arc<AtomicBool>,
     stop: CancellationToken,
 }
 
 #[async_trait]
 impl Lifecycle for WebGatewayInitiator {
     async fn setup(&mut self, _: &SetupContext) -> FrameworkResult<()> {
-        if let Some(env_name) = &self.bearer_token_env {
+        if let Some(platform) = &self.platform {
+            self.token_sha256 = Some(platform.control_secret.sha256());
+        } else if let Some(path) = &self.bearer_token_file {
+            let secret =
+                read_secret_file(path).map_err(|e| FrameworkError::InvalidConfig(e.to_string()))?;
+            if secret.as_str().len() > 256 {
+                return Err(FrameworkError::InvalidConfig(
+                    "management bearer token file must be <= 256 bytes".into(),
+                ));
+            }
+            self.token_sha256 = Some(secret.sha256());
+        } else if let Some(env_name) = &self.bearer_token_env {
             let value = std::env::var(env_name).map_err(|_| {
                 FrameworkError::InvalidConfig(format!(
                     "missing management bearer token environment variable: {env_name}"
@@ -208,11 +248,13 @@ impl Lifecycle for WebGatewayInitiator {
     }
 
     async fn begin_shutdown(&mut self, _: &ShutdownContext) -> FrameworkResult<()> {
+        self.ready.store(false, Ordering::Release);
         self.stop.cancel();
         Ok(())
     }
 
     async fn teardown(&mut self, _: &ShutdownContext) -> FrameworkResult<()> {
+        self.ready.store(false, Ordering::Release);
         self.socket.take();
         *self.status.address.lock().unwrap() = None;
         Ok(())
@@ -222,6 +264,9 @@ impl Lifecycle for WebGatewayInitiator {
 #[derive(Clone)]
 struct SecurityState {
     token_sha256: Option<[u8; 32]>,
+    mode: Mode,
+    super_console_enabled: bool,
+    namespace_scope: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -229,6 +274,35 @@ struct Capabilities {
     services: Vec<&'static str>,
     auth_required: bool,
     application: String,
+    mode: &'static str,
+    super_console_enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    instance_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    namespace_scope: Option<String>,
+}
+
+#[derive(Clone)]
+struct HealthState {
+    ready: Arc<AtomicBool>,
+    stop: CancellationToken,
+    mode: &'static str,
+}
+
+async fn health_ready(State(state): State<HealthState>) -> Response {
+    if state.ready.load(Ordering::Acquire) && !state.stop.is_cancelled() {
+        (
+            StatusCode::OK,
+            Json(json!({ "ready": true, "mode": state.mode })),
+        )
+            .into_response()
+    } else {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "ready": false })),
+        )
+            .into_response()
+    }
 }
 
 #[async_trait]
@@ -245,15 +319,50 @@ impl Initiator for WebGatewayInitiator {
         let listener = self.socket.take().unwrap().listen(1024).map_err(|e| {
             FrameworkError::InvalidConfig(format!("cannot listen on management web socket: {e}"))
         })?;
+        let mode = if self.platform.is_some() {
+            Mode::Integrated
+        } else {
+            Mode::Standalone
+        };
+        let mode_str = match mode {
+            Mode::Integrated => "integrated",
+            Mode::Standalone => "standalone",
+        };
+        let super_console_enabled = self
+            .platform
+            .as_ref()
+            .is_none_or(|p| p.super_console_enabled);
         let caps = Capabilities {
             services: self.services.clone(),
             auth_required: self.token_sha256.is_some(),
             application: self.application_name.clone(),
+            mode: mode_str,
+            super_console_enabled,
+            instance_id: self
+                .platform
+                .as_ref()
+                .map(|p| p.startup.instance_id.clone()),
+            namespace_scope: self
+                .platform
+                .as_ref()
+                .map(|p| p.startup.namespace_scope.clone()),
+        };
+        let health_state = HealthState {
+            ready: Arc::clone(&self.ready),
+            stop: self.stop.clone(),
+            mode: mode_str,
         };
         let mut router = Router::new()
-            .route("/", get(web_index))
-            .route("/manage", get(web_index))
-            .route("/manage/", get(web_index))
+            .route(
+                "/health/ready",
+                get({
+                    let health_state = health_state.clone();
+                    move || health_ready(State(health_state.clone()))
+                }),
+            )
+            .route("/", get(web_index_root))
+            .route("/manage", get(|| async { Redirect::to("manage/") }))
+            .route("/manage/", get(web_index_manage))
             .route("/manage/shell.js", get(web_shell_js))
             .route("/manage/style.css", get(web_style_css))
             .route(
@@ -285,12 +394,21 @@ impl Initiator for WebGatewayInitiator {
 
         let sec_state = SecurityState {
             token_sha256: self.token_sha256,
+            mode,
+            super_console_enabled,
+            namespace_scope: self
+                .platform
+                .as_ref()
+                .map(|p| p.startup.namespace_scope.clone()),
         };
         let router = router.layer(middleware::from_fn_with_state(sec_state, security_guard));
         let stop = self.stop.clone();
+        self.ready.store(true, Ordering::Release);
         tracing::info!(
             listen = %self.listen,
             services = ?self.services,
+            mode = mode_str,
+            super_console_enabled,
             auth_required = self.token_sha256.is_some(),
             "unified management web gateway listening"
         );
@@ -314,8 +432,23 @@ async fn security_guard(
     request: Request<Body>,
     next: Next,
 ) -> Response {
-    let path = request.uri().path();
-    if path.starts_with("/api/v1/") && path != "/api/v1/capabilities" {
+    let path = request.uri().path().to_owned();
+    if path == "/health/ready" {
+        return next.run(request).await;
+    }
+    if matches!(state.mode, Mode::Integrated)
+        && !state.super_console_enabled
+        && (path == "/" || path == "/manage" || path.starts_with("/manage/"))
+    {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "super console disabled", "code": "NOT_FOUND" })),
+        )
+            .into_response();
+    }
+    let public_caps = path == "/api/v1/capabilities"
+        && (matches!(state.mode, Mode::Standalone) || state.super_console_enabled);
+    if path.starts_with("/api/v1/") && !public_caps {
         if let Some(expected) = state.token_sha256 {
             let provided = request
                 .headers()
@@ -337,13 +470,64 @@ async fn security_guard(
                     .into_response();
             }
         }
-        let method = request.method();
-        if *method != Method::GET && *method != Method::HEAD && !same_origin(request.headers()) {
+        let method = request.method().clone();
+        if method != Method::GET && method != Method::HEAD && !same_origin(request.headers()) {
             return (
                 StatusCode::FORBIDDEN,
                 Json(json!({"error": "cross-origin management writes are not allowed"})),
             )
                 .into_response();
+        }
+        if matches!(state.mode, Mode::Integrated)
+            && let Some(rest) = path.strip_prefix("/api/v1/namespaces/")
+        {
+            let ns = rest.split('/').next().unwrap_or("");
+            if !state
+                .namespace_scope
+                .as_deref()
+                .is_some_and(|scope| namespace_scope_allows(scope, ns))
+            {
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({
+                        "error": "namespace is outside instance namespaceScope",
+                        "code": "NAMESPACE_OUT_OF_SCOPE"
+                    })),
+                )
+                    .into_response();
+            }
+            if let Some(verified_ns) = request.headers().get("x-magic-verified-namespace")
+                && verified_ns.to_str().ok() != Some(ns)
+            {
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({
+                        "error": "verified namespace header mismatch",
+                        "code": "NAMESPACE_MISMATCH"
+                    })),
+                )
+                    .into_response();
+            }
+            if method != Method::GET && method != Method::HEAD {
+                let subject = request
+                    .headers()
+                    .get("x-magic-verified-subject")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("control-plane");
+                let account_id = request
+                    .headers()
+                    .get("x-magic-verified-account-id")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("-");
+                tracing::info!(
+                    namespace = ns,
+                    method = %method,
+                    path = %path,
+                    subject,
+                    account_id,
+                    "integrated tenant management mutation"
+                );
+            }
         }
     }
     next.run(request).await
@@ -398,11 +582,22 @@ pub fn asset_response(content_type: &'static str, body: &'static str) -> Respons
     (StatusCode::OK, headers, body).into_response()
 }
 
-async fn web_index() -> Response {
+async fn web_index_manage() -> Response {
     asset_response(
         "text/html; charset=utf-8",
         include_str!("../web/index.html"),
     )
+}
+
+async fn web_index_root() -> Response {
+    static ROOT_HTML: OnceLock<String> = OnceLock::new();
+    let html = ROOT_HTML.get_or_init(|| {
+        include_str!("../web/index.html")
+            .replace("./style.css", "./manage/style.css")
+            .replace("./shell.js", "./manage/shell.js")
+            .replace("href=\"./\"", "href=\"./manage/\"")
+    });
+    asset_response("text/html; charset=utf-8", html)
 }
 
 async fn web_shell_js() -> Response {

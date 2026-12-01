@@ -1,7 +1,7 @@
 //! Service composition; the common runner owns the only Application lifecycle.
 #![forbid(unsafe_code)]
 use datahub_app::{Composition, Result};
-use datahub_config::{Command, Config, Service};
+use datahub_config::{Command, Config, Mode, PlatformRuntime, Service};
 
 fn main() -> Result<()> {
     let command = datahub_config::command(std::env::args().skip(1))?;
@@ -21,10 +21,15 @@ fn main() -> Result<()> {
         Command::Check(path) => (path, true),
     };
     let config = Config::load(&path, Service::Combined)?;
+    let platform = if matches!(config.mode, Mode::Integrated) {
+        Some(PlatformRuntime::load(&config.platform)?)
+    } else {
+        None
+    };
     let mut composition = Composition::new(config.clone());
-    let mut mqtt_plan = datahub_mqtt::Plan::load(&config)?;
-    let fed_plan = datahub_fedengine::Plan::load(&config)?;
-    if fed_plan.management_enabled() || config.web.enabled {
+    let mut mqtt_plan = datahub_mqtt::Plan::load_with_platform(&config, platform.as_ref())?;
+    let fed_plan = datahub_fedengine::Plan::load_with_platform(&config, platform.as_ref())?;
+    if fed_plan.management_enabled() || config.web.enabled || platform.is_some() {
         let listen = match config.web.listen {
             Some(addr) => addr,
             None if fed_plan.management_enabled() => fed_plan.management_listen()?,
@@ -49,6 +54,8 @@ fn main() -> Result<()> {
             config.application.name.clone(),
             contributions,
         )?
+        .with_bearer_token_file(config.web.bearer_token_file.clone())
+        .with_platform(platform)
         .register(&mut composition)?;
     } else {
         mqtt_plan.register(&mut composition)?;

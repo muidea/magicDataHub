@@ -632,6 +632,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "data-encoding"
+version = "2.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
+
+[[package]]
 name = "datahub-app"
 version = "0.2.0"
 dependencies = [
@@ -649,6 +655,8 @@ name = "datahub-config"
 version = "0.2.0"
 dependencies = [
  "serde",
+ "serde_json",
+ "sha2 0.10.9",
  "thiserror",
  "toml",
 ]
@@ -670,13 +678,20 @@ name = "datahub-mqtt"
 version = "0.2.0"
 dependencies = [
  "axum",
+ "bytes",
  "datahub-app",
  "datahub-config",
  "datahub-web",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "modorch",
  "modorch-mqtt",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -688,11 +703,14 @@ dependencies = [
  "datahub-fedengine",
  "datahub-mqtt",
  "datahub-web",
+ "futures-util",
  "modorch",
  "modorch-fedengine",
  "modorch-mqtt",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]
@@ -702,6 +720,7 @@ dependencies = [
  "async-trait",
  "axum",
  "datahub-app",
+ "datahub-config",
  "modorch",
  "serde",
  "serde_json",
@@ -1150,6 +1169,7 @@ dependencies = [
  "pin-project-lite",
  "smallvec",
  "tokio",
+ "want",
 ]
 
 [[package]]
@@ -1476,7 +1496,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=3905e95d3bacb47d26774753b183ee49af23013c#3905e95d3bacb47d26774753b183ee49af23013c"
 dependencies = [
  "axum",
  "modorch",
@@ -1499,7 +1519,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-catalog"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=3905e95d3bacb47d26774753b183ee49af23013c#3905e95d3bacb47d26774753b183ee49af23013c"
 dependencies = [
  "modorch",
  "modorch-fedengine-contract",
@@ -1512,7 +1532,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-contract"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=3905e95d3bacb47d26774753b183ee49af23013c#3905e95d3bacb47d26774753b183ee49af23013c"
 dependencies = [
  "async-trait",
  "modorch-fedengine-core",
@@ -1524,7 +1544,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-core"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=3905e95d3bacb47d26774753b183ee49af23013c#3905e95d3bacb47d26774753b183ee49af23013c"
 dependencies = [
  "chrono",
  "serde",
@@ -1536,7 +1556,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-datasource"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=3905e95d3bacb47d26774753b183ee49af23013c#3905e95d3bacb47d26774753b183ee49af23013c"
 dependencies = [
  "modorch",
  "modorch-fedengine-contract",
@@ -1547,7 +1567,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-ddl"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=3905e95d3bacb47d26774753b183ee49af23013c#3905e95d3bacb47d26774753b183ee49af23013c"
 dependencies = [
  "modorch-fedengine-contract",
  "modorch-fedengine-core",
@@ -1558,7 +1578,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-duckdb"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=3905e95d3bacb47d26774753b183ee49af23013c#3905e95d3bacb47d26774753b183ee49af23013c"
 dependencies = [
  "chrono",
  "duckdb",
@@ -1580,7 +1600,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-management"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=3905e95d3bacb47d26774753b183ee49af23013c#3905e95d3bacb47d26774753b183ee49af23013c"
 dependencies = [
  "axum",
  "chrono",
@@ -1606,7 +1626,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-pg-compat"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=3905e95d3bacb47d26774753b183ee49af23013c#3905e95d3bacb47d26774753b183ee49af23013c"
 dependencies = [
  "bytes",
  "chrono",
@@ -1623,7 +1643,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-pgwire"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=3905e95d3bacb47d26774753b183ee49af23013c#3905e95d3bacb47d26774753b183ee49af23013c"
 dependencies = [
  "bytes",
  "futures",
@@ -1645,7 +1665,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-policy"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=3905e95d3bacb47d26774753b183ee49af23013c#3905e95d3bacb47d26774753b183ee49af23013c"
 dependencies = [
  "modorch",
  "modorch-fedengine-contract",
@@ -1657,7 +1677,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-query"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=ea4d6b45ddd880185604748722d99697bbfadaeb#ea4d6b45ddd880185604748722d99697bbfadaeb"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=3905e95d3bacb47d26774753b183ee49af23013c#3905e95d3bacb47d26774753b183ee49af23013c"
 dependencies = [
  "modorch",
  "modorch-fedengine-catalog",
@@ -1674,7 +1694,7 @@ dependencies = [
 [[package]]
 name = "modorch-mqtt"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-mqtt?rev=4f3b9580642e7e6480187e7eb84bbf71aad68919#4f3b9580642e7e6480187e7eb84bbf71aad68919"
+source = "git+https://github.com/muidea/modorch-mqtt?rev=b7ea1bce557ebc95a40165decd7c2c92d751a6bb#b7ea1bce557ebc95a40165decd7c2c92d751a6bb"
 dependencies = [
  "modorch",
  "modorch-mqtt-api",
@@ -1686,7 +1706,7 @@ dependencies = [
 [[package]]
 name = "modorch-mqtt-api"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-mqtt?rev=4f3b9580642e7e6480187e7eb84bbf71aad68919#4f3b9580642e7e6480187e7eb84bbf71aad68919"
+source = "git+https://github.com/muidea/modorch-mqtt?rev=b7ea1bce557ebc95a40165decd7c2c92d751a6bb#b7ea1bce557ebc95a40165decd7c2c92d751a6bb"
 dependencies = [
  "bytes",
  "serde",
@@ -1696,9 +1716,10 @@ dependencies = [
 [[package]]
 name = "modorch-mqtt-core"
 version = "0.1.0"
-source = "git+https://github.com/muidea/modorch-mqtt?rev=4f3b9580642e7e6480187e7eb84bbf71aad68919#4f3b9580642e7e6480187e7eb84bbf71aad68919"
+source = "git+https://github.com/muidea/modorch-mqtt?rev=b7ea1bce557ebc95a40165decd7c2c92d751a6bb#b7ea1bce557ebc95a40165decd7c2c92d751a6bb"
 dependencies = [
  "bytes",
+ "futures-util",
  "getrandom 0.3.4",
  "modorch",
  "modorch-mqtt-api",
@@ -1707,6 +1728,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]
@@ -2391,6 +2413,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sha1"
+version = "0.10.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.2.17",
+ "digest 0.10.7",
+]
+
+[[package]]
 name = "sha2"
 version = "0.10.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2714,6 +2747,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tokio-tungstenite"
+version = "0.26.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a9daff607c6d2bf6c16fd681ccb7eecc83e4e2cdc1ca067ffaadfca5de7f084"
+dependencies = [
+ "futures-util",
+ "log",
+ "tokio",
+ "tungstenite",
+]
+
+[[package]]
 name = "tokio-util"
 version = "0.7.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2890,6 +2935,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "try-lock"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
+
+[[package]]
+name = "tungstenite"
+version = "0.26.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4793cb5e56680ecbb1d843515b23b6de9a75eb04b66643e256a396d43be33c13"
+dependencies = [
+ "bytes",
+ "data-encoding",
+ "http",
+ "httparse",
+ "log",
+ "rand 0.9.5",
+ "sha1",
+ "thiserror",
+ "utf-8",
+]
+
+[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2975,6 +3043,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "utf-8"
+version = "0.7.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09cc8ee72d2a9becf2f2febe0205bbed8fc6615b7cb429ad062dc7b7ddd036a9"
+
+[[package]]
 name = "utf8-zero"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3008,6 +3082,15 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "want"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ec4cdd0dd910afe868b7ef477227d8d538b46b3075031afee8a9f2acb0a2ed0b"
+dependencies = [
+ "try-lock",
+]
 
 [[package]]
 name = "wasi"

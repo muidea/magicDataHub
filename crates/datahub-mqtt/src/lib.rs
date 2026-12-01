@@ -1,7 +1,7 @@
 //! MQTT-only host adapter; no database dependency or hidden Application.
 #![forbid(unsafe_code)]
 use datahub_app::{Composition, Demand, Endpoint, Result, invalid};
-use datahub_config::{Config, read_document};
+use datahub_config::{Config, Mode, PlatformRuntime, read_document};
 use datahub_web::WebContribution;
 use modorch::{ComponentRef, FailurePolicy};
 use modorch_mqtt::{
@@ -10,14 +10,20 @@ use modorch_mqtt::{
 };
 use std::sync::Arc;
 
+pub mod auth;
 mod web;
 
 pub struct Plan {
     config: MqttBrokerConfig,
     web_bridge: Option<(u64, Arc<()>)>,
+    registry: Option<Arc<auth::TenantMqttRegistry>>,
 }
 impl Plan {
     pub fn load(host: &Config) -> Result<Self> {
+        Self::load_with_platform(host, None)
+    }
+
+    pub fn load_with_platform(host: &Config, platform: Option<&PlatformRuntime>) -> Result<Self> {
         let reference = host
             .mqtt
             .as_ref()
@@ -28,24 +34,58 @@ impl Plan {
             .ok_or_else(|| invalid("MQTT configuration has no parent"))?;
         let document = read_document(&path, MAX_MQTT_TOML_BYTES)?;
         let parsed = MqttTomlConfig::parse(&document, base, None)?;
-        let config = parsed
+        let mut config = parsed
             .into_core_config()
             .ok_or_else(|| invalid("this service requires enabled MQTT Core"))?;
-        if (!config.listener.ip().is_loopback() && !config.allow_public_listener_without_tls)
-            || !config.anonymous_access
-            || config.auth.is_some()
-            || config.storage.is_some()
-            || config.tls.is_some()
-            || config.websocket.is_some()
-            || config.admin.is_some()
-        {
+        if config.storage.is_some() || config.admin.is_some() {
             return Err(invalid(
-                "host MQTT profile requires anonymous MQTT 3.1.1/5.0 memory Core (non-loopback requires allow_public_listener_without_tls=true)",
+                "host MQTT profile manages storage and admin internally",
             ));
         }
+        let registry = match host.mode {
+            Mode::Integrated => {
+                let rt = platform.ok_or_else(|| {
+                    invalid("integrated mode requires validated platform runtime")
+                })?;
+                if config.anonymous_access {
+                    return Err(invalid(
+                        "integrated MQTT profile requires anonymous_access = false",
+                    ));
+                }
+                match &config.auth {
+                    Some(auth_cfg) if auth_cfg.component == auth::AUTH_COMPONENT_ID => {}
+                    _ => {
+                        return Err(invalid(
+                            "integrated MQTT profile requires [mqtt.auth] enabled = true and component = \"platform-mqtt-auth\"",
+                        ));
+                    }
+                }
+                config.verified_identity_properties = true;
+                config.verified_identity_property_names =
+                    modorch_mqtt::VerifiedIdentityPropertyNames {
+                        prefix: "x-magic-verified-".into(),
+                        client_protocol: "x-magic-client-protocol".into(),
+                    };
+                config.validate()?;
+                Some(Arc::new(auth::TenantMqttRegistry::load(rt.clone())?))
+            }
+            Mode::Standalone => {
+                if (!config.listener.ip().is_loopback()
+                    && !config.allow_public_listener_without_tls
+                    && (config.tls.is_none() || config.anonymous_access))
+                    || (!config.anonymous_access && config.auth.is_none())
+                {
+                    return Err(invalid(
+                        "standalone MQTT profile requires anonymous loopback/allowed-public access or configured auth+tls",
+                    ));
+                }
+                None
+            }
+        };
         Ok(Self {
             config,
             web_bridge: None,
+            registry,
         })
     }
     pub fn config(&self) -> &MqttBrokerConfig {
@@ -69,20 +109,41 @@ impl Plan {
         });
         let capability = Arc::new(());
         self.web_bridge = Some((bridge_sub_id, Arc::clone(&capability)));
+        let registry = self.registry.clone();
         WebContribution {
             service: "mqtt",
             requires: vec![],
             slot: None,
             builder: Some(Arc::new(move |ctx| {
-                web::router(Arc::clone(&capability), ctx.event_hub.external())
+                web::router(
+                    Arc::clone(&capability),
+                    ctx.event_hub.external(),
+                    registry.clone(),
+                )
             })),
         }
     }
     pub fn register(self, composition: &mut Composition) -> Result<Arc<MqttRegisteredComponents>> {
+        let extra_ws = if self
+            .config
+            .websocket
+            .as_ref()
+            .and_then(|w| w.listener)
+            .is_some()
+        {
+            1usize
+        } else {
+            0usize
+        };
+        let extra_auth = if self.registry.is_some() {
+            32usize
+        } else {
+            0usize
+        };
         let tasks = self
             .config
             .max_connections
-            .checked_add(2)
+            .checked_add(2 + extra_ws + extra_auth)
             .ok_or_else(|| invalid("MQTT task demand overflow"))?;
         composition.require(Demand {
             tasks,
@@ -91,6 +152,15 @@ impl Plan {
             ..Default::default()
         })?;
         composition.endpoint("mqtt", self.config.listener);
+        if let Some(ws_addr) = self.config.websocket.as_ref().and_then(|w| w.listener) {
+            composition.endpoint("mqtt-ws", ws_addr);
+        }
+        if let Some(registry) = self.registry {
+            composition
+                .builder()
+                .register_module(auth::PlatformAuthModuleFactory::new(registry))?;
+            composition.enable_module(auth::AUTH_COMPONENT_ID);
+        }
         let broker_name = self.config.name.clone();
         let registered = Arc::new(
             MqttBrokerBundle::new(self.config)
@@ -119,10 +189,17 @@ impl Plan {
                 .handle()
                 .local_addr()
                 .ok_or_else(|| invalid("MQTT active address missing"))?;
-            Ok(vec![Endpoint {
+            let mut endpoints = vec![Endpoint {
                 protocol: "mqtt",
                 address,
-            }])
+            }];
+            if let Some(ws_address) = observed.handle().websocket_addr() {
+                endpoints.push(Endpoint {
+                    protocol: "mqtt-ws",
+                    address: ws_address,
+                });
+            }
+            Ok(endpoints)
         });
         Ok(registered)
     }

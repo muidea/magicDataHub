@@ -7,6 +7,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub mod platform;
+pub use platform::{
+    Mode, PlatformConfig, PlatformRuntime, RuntimeInstanceCredential, RuntimeInstanceStartup,
+    SecretMaterial, namespace_scope_allows, read_non_symlink, read_secret_file, sha256_hex,
+    valid_namespace_scope, valid_startup_identifier,
+};
+
 pub const MAX_CONFIG_BYTES: usize = 1024 * 1024;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -155,12 +162,17 @@ pub struct WebConfig {
     pub listen: Option<SocketAddr>,
     pub allow_public_ingress: bool,
     pub bearer_token_env: Option<String>,
+    pub bearer_token_file: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub application: Application,
+    #[serde(default)]
+    pub mode: Mode,
+    #[serde(default)]
+    pub platform: PlatformConfig,
     #[serde(default)]
     pub runtime: Runtime,
     pub mqtt: Option<FileReference>,
@@ -185,6 +197,10 @@ impl Config {
         if let Some(f) = &mut config.fedengine {
             f.config_file = resolve(base, &f.config_file)?;
         }
+        if let Some(token_file) = &mut config.web.bearer_token_file {
+            *token_file = resolve(base, token_file)?;
+        }
+        config.platform.resolve_paths(base)?;
         Ok(config)
     }
     pub fn validate(&self, service: Service) -> Result<()> {
@@ -194,6 +210,7 @@ impl Config {
         {
             return Err(Error::Invalid("invalid application name"));
         }
+        self.platform.validate(self.mode)?;
         let wanted = match service {
             Service::Mqtt => (true, false),
             Service::FedEngine => (false, true),
@@ -211,6 +228,23 @@ impl Config {
         {
             return Err(Error::Invalid(
                 "EmbeddedCore is not supported; select PGWire or management HTTP",
+            ));
+        }
+        if matches!(self.mode, Mode::Integrated) {
+            if !matches!(service, Service::Combined) {
+                return Err(Error::Invalid(
+                    "integrated mode requires combined datahub-server service",
+                ));
+            }
+            if self.web.bearer_token_env.is_some() {
+                return Err(Error::Invalid(
+                    "integrated mode forbids plaintext web.bearer_token_env",
+                ));
+            }
+        }
+        if self.web.bearer_token_env.is_some() && self.web.bearer_token_file.is_some() {
+            return Err(Error::Invalid(
+                "configure at most one of web.bearer_token_env or web.bearer_token_file",
             ));
         }
         if let Some(addr) = self.web.listen
@@ -312,6 +346,8 @@ mod tests {
             application: Application {
                 name: "test".into(),
             },
+            mode: Mode::Standalone,
+            platform: PlatformConfig::default(),
             runtime: Default::default(),
             mqtt: Some(FileReference {
                 config_file: "mqtt.toml".into(),

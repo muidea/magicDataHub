@@ -47,7 +47,8 @@ const qosText = {
 async function api(path, options = {}) {
   const extra = typeof window.__MDH_AUTH_HEADERS === 'function' ? window.__MDH_AUTH_HEADERS() : null;
   const headers = { ...(extra ?? {}), ...(options.headers ?? {}) };
-  const res = await fetch(`/api/v1/mqtt/${path}`, {
+  const apiBase = window.__MDH_API_BASE ?? '/api/v1';
+  const res = await fetch(`${apiBase}/mqtt/${path}`, {
     cache: 'no-store',
     mode: 'same-origin',
     credentials: 'same-origin',

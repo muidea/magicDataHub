@@ -1,7 +1,7 @@
 //! FedEngine-only host adapter; business DTOs remain owned by the Facade.
 #![forbid(unsafe_code)]
 use datahub_app::{Composition, Demand, Endpoint, Result, invalid};
-use datahub_config::{Config, MAX_CONFIG_BYTES, read_document, resolve};
+use datahub_config::{Config, MAX_CONFIG_BYTES, Mode, PlatformRuntime, read_document, resolve};
 use datahub_web::{RouterSlot, WebContribution};
 use modorch::ComponentRef;
 use modorch_fedengine::{
@@ -17,6 +17,10 @@ pub struct Plan {
 }
 impl Plan {
     pub fn load(host: &Config) -> Result<Self> {
+        Self::load_with_platform(host, None)
+    }
+
+    pub fn load_with_platform(host: &Config, platform: Option<&PlatformRuntime>) -> Result<Self> {
         let reference = host
             .fedengine
             .as_ref()
@@ -30,6 +34,47 @@ impl Plan {
             toml::from_str(&text).map_err(|_| invalid("invalid FedEngine TOML"))?;
         if config.application.name != host.application.name {
             return Err(invalid("FedEngine and host application names must match"));
+        }
+        if matches!(host.mode, Mode::Integrated) {
+            let rt = platform
+                .ok_or_else(|| invalid("integrated mode requires validated platform runtime"))?;
+            if !reference.management_api
+                || !config.management.enabled
+                || !config.management.tenant_isolation
+                || config.pgwire.allow_cross_database
+            {
+                return Err(invalid(
+                    "integrated mode requires management.enabled, management.tenant_isolation = true and pgwire.allow_cross_database = false",
+                ));
+            }
+            if config
+                .users
+                .iter()
+                .any(|user| !user.password_secret_ref.starts_with("file:"))
+            {
+                return Err(invalid(
+                    "integrated mode requires file: password references for static PGWire users",
+                ));
+            }
+            if config.datasources.iter().any(|source| {
+                source
+                    .namespace
+                    .as_deref()
+                    .is_none_or(|ns| !rt.allows_namespace(ns))
+            }) {
+                return Err(invalid(
+                    "integrated mode requires every static source namespace to belong to platform namespaceScope",
+                ));
+            }
+            if config.virtual_databases.iter().any(|vdb| {
+                vdb.namespace
+                    .as_deref()
+                    .is_none_or(|ns| !rt.allows_namespace(ns))
+            }) {
+                return Err(invalid(
+                    "integrated mode requires every static virtual database namespace to belong to platform namespaceScope",
+                ));
+            }
         }
         config.validate_for_ingress(reference.pgwire, reference.management_api)?;
         if reference.management_api && !config.management.enabled {

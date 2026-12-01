@@ -562,6 +562,13 @@ def main():
             }
             (layer_app / 'provenance.json').write_text(json.dumps(provenance, indent=2) + '\n', encoding='utf-8')
             tag = f'{args.tag_prefix}/{service}:{tag_name}'
+            labels = oci_labels(tag_name, states['magicDataHub']['head'], created, f'magicDataHub {service}')
+            if service == 'datahub-server':
+                labels += [
+                    '--label', 'io.platform.application=magicDataHub',
+                    '--label', 'io.platform.role=service',
+                    '--label', 'io.platform.runtime-provider=dataIntegration',
+                ]
             subprocess.run(
                 [
                     'docker', 'build', '--platform', RUNTIME['platform'],
@@ -569,7 +576,7 @@ def main():
                     '--build-arg', 'BASE_IMAGE=' + service_base,
                     '--tag', tag,
                 ]
-                + oci_labels(tag_name, states['magicDataHub']['head'], created, f'magicDataHub {service}')
+                + labels
                 + [str(context)],
                 check=True,
             )

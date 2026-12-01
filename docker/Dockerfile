@@ -8,7 +8,8 @@ COPY --chown=65532:65532 layer-extensions/ /opt/magicdatahub/
 COPY --chown=65532:65532 layer-app/ /opt/magicdatahub/
 ENV LD_LIBRARY_PATH=/opt/magicdatahub/lib:/opt/magicdatahub/plugins/drivers/oracle:/opt/magicdatahub/plugins/drivers/hana:/opt/magicdatahub/plugins/drivers/db2/clidriver/lib:/opt/magicdatahub/plugins/drivers/db2/clidriver/lib/icc:/opt/magicdatahub/plugins/drivers/dameng
 ENV RUST_LOG=info
-EXPOSE 5432 8080 1883
+EXPOSE 5432/tcp 8080/tcp 1883/tcp 8083/tcp
+VOLUME ["/opt/magicdatahub/var"]
 WORKDIR /opt/magicdatahub
 USER 65532:65532
 STOPSIGNAL SIGTERM
