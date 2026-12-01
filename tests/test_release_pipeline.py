@@ -278,11 +278,21 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
             PREPARE.validate_release_url(entry['release_url'])
 
     @staticmethod
+    def _normalize_yaml_on_key(doc: object) -> object:
+        if isinstance(doc, dict) and 'on' not in doc:
+            for alias in (True, 'true'):
+                if alias in doc and isinstance(doc[alias], dict):
+                    normalized = dict(doc)
+                    normalized['on'] = normalized[alias]
+                    return normalized
+        return doc
+
+    @staticmethod
     def _load_yaml(path: Path) -> dict | None:
         text = path.read_text(encoding='utf-8')
         try:
             import yaml  # type: ignore[import-not-found]
-            return yaml.safe_load(text)
+            return RuntimeLockAndWorkflowTests._normalize_yaml_on_key(yaml.safe_load(text))
         except ModuleNotFoundError:
             ruby = shutil.which('ruby')
             if ruby:
@@ -292,7 +302,7 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
                     capture_output=True,
                     text=True,
                 )
-                return json.loads(proc.stdout)
+                return RuntimeLockAndWorkflowTests._normalize_yaml_on_key(json.loads(proc.stdout))
             return None
 
     def test_workflows_and_template_parse_without_direct_input_interpolation(self):
@@ -505,12 +515,34 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
         self.assertEqual(plugin_plan['platform_images'], [])
         self.assertEqual(plugin_plan['platform_latest_images'], [])
 
+    def test_normalize_yaml_on_key_handles_pyyaml_and_ruby_json_fallbacks(self):
+        self.assertEqual(
+            self._normalize_yaml_on_key({'on': {'push': {}}}),
+            {'on': {'push': {}}},
+        )
+        pyyaml_doc = self._normalize_yaml_on_key({True: {'push': {'branches': ['master']}}})
+        self.assertEqual(pyyaml_doc['on'], {'push': {'branches': ['master']}})
+
+        ruby_json_doc = self._normalize_yaml_on_key({'true': {'push': {'branches': ['master']}}})
+        self.assertEqual(ruby_json_doc['on'], {'push': {'branches': ['master']}})
+
+        rel_wf = ROOT / '.github/workflows/release-images.yml'
+        doc = self._load_yaml(rel_wf)
+        self.assertIsInstance(doc, dict)
+        simulated_ruby_doc = json.loads(json.dumps({(k if k not in ('on', True) else True): v for k, v in doc.items() if k is not True}))
+        self.assertIn('true', simulated_ruby_doc)
+        self.assertNotIn('on', simulated_ruby_doc)
+        normalized = self._normalize_yaml_on_key(simulated_ruby_doc)
+        self.assertIsInstance(normalized['on'], dict)
+        self.assertIn('push', normalized['on'])
+        self.assertIn('workflow_dispatch', normalized['on'])
+
     def test_release_workflow_declares_dockerhub_publish_and_secrets(self):
         rel_wf = ROOT / '.github/workflows/release-images.yml'
         doc = self._load_yaml(rel_wf)
         self.assertIsInstance(doc, dict)
 
-        on_cfg = doc.get('on') or doc.get(True)
+        on_cfg = doc.get('on') or doc.get(True) or doc.get('true')
         self.assertIsInstance(on_cfg, dict)
         self.assertIn('master', on_cfg['push']['branches'])
         self.assertIn('v*', on_cfg['push']['tags'])
