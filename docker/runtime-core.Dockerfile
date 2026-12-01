@@ -41,6 +41,7 @@ RUN groupadd -g 65532 -r nonroot && \
         /opt/magicdatahub/plugins/odbc/odbcinst.d \
         /opt/magicdatahub/plugins/drivers && \
     chown -R 65532:65532 /opt/magicdatahub && \
+    chmod -R a+rX /opt/magicdatahub && \
     chmod a+rX /etc/odbcinst.ini
 
 ENV ODBCSYSINI=/opt/magicdatahub/plugins/odbc \

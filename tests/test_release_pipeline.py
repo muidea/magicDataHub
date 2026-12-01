@@ -5,12 +5,14 @@ import http.client
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import textwrap
 import unittest
 import urllib.request
 
@@ -30,6 +32,8 @@ def load_module(name: str, rel_path: str):
 PREPARE = load_module('prepare_extensions', 'scripts/prepare-extensions.py')
 STAGE = load_module('stage_vendor_drivers', 'scripts/stage-vendor-drivers.py')
 UPDATE_LOCK = load_module('update_extension_lock', 'scripts/update-extension-lock.py')
+BUILD_IMAGES = load_module('build_images', 'scripts/build-images.py')
+RELEASE_IMAGES = load_module('release_images', 'scripts/release-images.py')
 
 
 class ExtensionReleaseTests(unittest.TestCase):
@@ -373,6 +377,315 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
             'io.platform.runtime-provider=dataIntegration',
         ):
             self.assertIn(label, build_script)
+
+        runtime_core = (ROOT / 'docker/runtime-core.Dockerfile').read_text(encoding='utf-8')
+        self.assertIn('USER 65532:65532', runtime_core)
+        self.assertIn('chmod -R a+rX /opt/magicdatahub', runtime_core)
+
+    def test_build_images_normalizes_layer_permissions_and_platform_tag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            layer = Path(tmp) / 'layer'
+            (layer / 'bin').mkdir(parents=True)
+            (layer / 'lib').mkdir(parents=True)
+            (layer / 'config').mkdir(parents=True)
+            service_bin = layer / 'bin/service'
+            shared_lib = layer / 'lib/libduckdb.so'
+            cfg_file = layer / 'config/host.toml'
+            service_bin.write_bytes(b'elf')
+            shared_lib.write_bytes(b'so')
+            cfg_file.write_text('mode = "integrated"\n', encoding='utf-8')
+
+            os.chmod(layer, 0o700)
+            os.chmod(layer / 'bin', 0o700)
+            os.chmod(service_bin, 0o700)
+            os.chmod(shared_lib, 0o600)
+            os.chmod(cfg_file, 0o600)
+
+            BUILD_IMAGES.normalize_layer_permissions(layer, executable_rel_paths=('bin/service',))
+            self.assertEqual(os.stat(layer).st_mode & 0o777, 0o755)
+            self.assertEqual(os.stat(layer / 'bin').st_mode & 0o777, 0o755)
+            self.assertEqual(os.stat(service_bin).st_mode & 0o777, 0o755)
+            self.assertEqual(os.stat(shared_lib).st_mode & 0o777, 0o755)
+            self.assertEqual(os.stat(cfg_file).st_mode & 0o777, 0o644)
+
+        self.assertEqual(
+            BUILD_IMAGES.validate_platform_tag('docker.io/muidea/magicdatahub:master'),
+            'docker.io/muidea/magicdatahub:master',
+        )
+        self.assertEqual(
+            BUILD_IMAGES.validate_platform_tag('muidea/magicdatahub:v0.2.0'),
+            'muidea/magicdatahub:v0.2.0',
+        )
+        for bad_tag in ('', 'latest', 'muidea/magicdatahub:bad tag', 'muidea/magicdatahub:$TAG', 'BadCase/Repo:master'):
+            with self.assertRaises(SystemExit):
+                BUILD_IMAGES.validate_platform_tag(bad_tag)
+
+    def test_release_images_validate_platform_repo_and_compute_plan(self):
+        self.assertEqual(
+            RELEASE_IMAGES.validate_platform_repo('docker.io/muidea/magicdatahub'),
+            'docker.io/muidea/magicdatahub',
+        )
+        self.assertEqual(
+            RELEASE_IMAGES.validate_platform_repo('muidea/magicdatahub'),
+            'muidea/magicdatahub',
+        )
+        for bad_repo in (
+            '',
+            'magicdatahub',
+            'Muidea/magicdatahub',
+            'docker.io/muidea/magicdatahub:master',
+            'docker.io/muidea/magic datahub',
+            'docker.io/muidea/$REPO',
+        ):
+            with self.subTest(bad_repo=bad_repo):
+                with self.assertRaises(SystemExit):
+                    RELEASE_IMAGES.validate_platform_repo(bad_repo)
+
+        core_plan = RELEASE_IMAGES.compute_image_plan(
+            tag_prefix='ghcr.io/muidea',
+            version='master',
+            target='core-only',
+            selected_plugins=[],
+            also_latest=False,
+            platform_repo='docker.io/muidea/magicdatahub',
+        )
+        self.assertEqual(
+            core_plan['images'],
+            [
+                'ghcr.io/muidea/mqtt-server:master',
+                'ghcr.io/muidea/fedengine-server:master',
+                'ghcr.io/muidea/datahub-server:master',
+            ],
+        )
+        self.assertEqual(core_plan['latest_images'], [])
+        self.assertEqual(core_plan['platform_images'], ['docker.io/muidea/magicdatahub:master'])
+        self.assertEqual(core_plan['platform_latest_images'], [])
+
+        all_plan = RELEASE_IMAGES.compute_image_plan(
+            tag_prefix='ghcr.io/muidea',
+            version='v0.2.0',
+            target='all',
+            selected_plugins=['sqlserver', 'oracle'],
+            also_latest=True,
+            platform_repo='docker.io/muidea/magicdatahub',
+        )
+        self.assertEqual(
+            all_plan['images'],
+            [
+                'ghcr.io/muidea/mqtt-server:v0.2.0',
+                'ghcr.io/muidea/fedengine-server:v0.2.0',
+                'ghcr.io/muidea/datahub-server:v0.2.0',
+                'ghcr.io/muidea/datahub-plugin-sqlserver:v0.2.0',
+                'ghcr.io/muidea/datahub-plugin-oracle:v0.2.0',
+            ],
+        )
+        self.assertEqual(
+            all_plan['latest_images'],
+            [
+                'ghcr.io/muidea/mqtt-server:latest',
+                'ghcr.io/muidea/fedengine-server:latest',
+                'ghcr.io/muidea/datahub-server:latest',
+                'ghcr.io/muidea/datahub-plugin-sqlserver:latest',
+                'ghcr.io/muidea/datahub-plugin-oracle:latest',
+            ],
+        )
+        self.assertEqual(all_plan['platform_images'], ['docker.io/muidea/magicdatahub:v0.2.0'])
+        self.assertEqual(all_plan['platform_latest_images'], ['docker.io/muidea/magicdatahub:latest'])
+
+        plugin_plan = RELEASE_IMAGES.compute_image_plan(
+            tag_prefix='ghcr.io/muidea',
+            version='v0.2.0',
+            target='plugins-only',
+            selected_plugins=['sqlserver'],
+            also_latest=True,
+            platform_repo='docker.io/muidea/magicdatahub',
+        )
+        self.assertEqual(plugin_plan['images'], ['ghcr.io/muidea/datahub-plugin-sqlserver:v0.2.0'])
+        self.assertEqual(plugin_plan['latest_images'], ['ghcr.io/muidea/datahub-plugin-sqlserver:latest'])
+        self.assertEqual(plugin_plan['platform_images'], [])
+        self.assertEqual(plugin_plan['platform_latest_images'], [])
+
+    def test_release_workflow_declares_dockerhub_publish_and_secrets(self):
+        rel_wf = ROOT / '.github/workflows/release-images.yml'
+        doc = self._load_yaml(rel_wf)
+        self.assertIsInstance(doc, dict)
+
+        on_cfg = doc.get('on') or doc.get(True)
+        self.assertIsInstance(on_cfg, dict)
+        self.assertIn('master', on_cfg['push']['branches'])
+        self.assertIn('v*', on_cfg['push']['tags'])
+        registry_input = on_cfg['workflow_dispatch']['inputs']['registry']
+        self.assertEqual(registry_input['default'], 'both')
+        self.assertEqual(registry_input['options'], ['both', 'dockerhub', 'ghcr'])
+
+        plan_outputs = doc['jobs']['plan']['outputs']
+        self.assertIn('push_ghcr', plan_outputs)
+        self.assertIn('push_dockerhub', plan_outputs)
+
+        pkg_steps = doc['jobs']['package-and-verify']['steps']
+        ghcr_login = next(s for s in pkg_steps if s.get('name') == 'Log in to GitHub Container Registry')
+        self.assertEqual(ghcr_login.get('if'), "needs.plan.outputs.push_ghcr == 'true'")
+
+        dh_validate = next(s for s in pkg_steps if s.get('name') == 'Validate Docker Hub credentials')
+        self.assertEqual(dh_validate.get('if'), "needs.plan.outputs.push_dockerhub == 'true'")
+        self.assertEqual(dh_validate['env']['DOCKER_USERNAME'], '${{ secrets.DOCKER_USERNAME }}')
+        self.assertEqual(dh_validate['env']['DOCKER_PASSWORD'], '${{ secrets.DOCKER_PASSWORD }}')
+
+        dh_login = next(s for s in pkg_steps if s.get('name') == 'Log in to Docker Hub')
+        self.assertEqual(dh_login.get('if'), "needs.plan.outputs.push_dockerhub == 'true'")
+        self.assertTrue(dh_login['uses'].startswith('docker/login-action@'))
+        self.assertEqual(dh_login['with']['username'], '${{ secrets.DOCKER_USERNAME }}')
+        self.assertEqual(dh_login['with']['password'], '${{ secrets.DOCKER_PASSWORD }}')
+
+        build_step = next(s for s in pkg_steps if s.get('name') == 'Build, verify, and optionally publish OCI images')
+        self.assertEqual(build_step['env']['DOCKER_USERNAME'], '${{ secrets.DOCKER_USERNAME }}')
+        self.assertIn('--platform-repo', build_step['run'])
+        self.assertIn('--push-platform', build_step['run'])
+
+    def test_release_workflow_plan_script_scenarios(self):
+        rel_wf = ROOT / '.github/workflows/release-images.yml'
+        doc = self._load_yaml(rel_wf)
+        self.assertIsInstance(doc, dict)
+        resolve_step = next(s for s in doc['jobs']['plan']['steps'] if s.get('id') == 'resolve')
+        run_block = resolve_step['run']
+        marker = "python3 - <<'PY'\n"
+        self.assertIn(marker, run_block)
+        raw_script = run_block.split(marker, 1)[1]
+        if raw_script.endswith('\nPY\n'):
+            raw_script = raw_script[:-4]
+        elif raw_script.endswith('\nPY'):
+            raw_script = raw_script[:-3]
+        py_script = textwrap.dedent(raw_script)
+
+        def run_plan(extra_env: dict[str, str], expect_fail: bool = False) -> dict[str, str] | None:
+            with tempfile.TemporaryDirectory() as tmp:
+                out_file = Path(tmp) / 'github_output.txt'
+                env = os.environ.copy()
+                env.update({
+                    'GITHUB_OUTPUT': str(out_file),
+                    'COMMIT_SHA': 'abcdef1234567890',
+                    'INPUT_VERSION': '',
+                    'INPUT_TARGET': 'all',
+                    'INPUT_PLUGINS': 'sqlserver,oracle,db2,hana,dameng',
+                    'INPUT_PROFILE': 'release',
+                    'INPUT_ALSO_LATEST': 'false',
+                    'INPUT_PUSH': 'false',
+                    'INPUT_REGISTRY': 'both',
+                    'INPUT_EXT_BASE_URL': '',
+                })
+                env.update(extra_env)
+                proc = subprocess.run(
+                    [sys.executable, '-B', '-c', py_script],
+                    cwd=ROOT,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                )
+                if expect_fail:
+                    self.assertNotEqual(proc.returncode, 0, proc.stdout)
+                    return None
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                parsed: dict[str, str] = {}
+                for line in out_file.read_text(encoding='utf-8').splitlines():
+                    key, val = line.split('=', 1)
+                    parsed[key] = val
+                return parsed
+
+        master_out = run_plan({
+            'EVENT_NAME': 'push',
+            'REF_TYPE': 'branch',
+            'REF_NAME': 'master',
+        })
+        self.assertEqual(master_out['version'], 'master')
+        self.assertEqual(master_out['target'], 'core-only')
+        self.assertEqual(master_out['plugins'], '')
+        self.assertEqual(master_out['also_latest'], 'false')
+        self.assertEqual(master_out['push'], 'true')
+        self.assertEqual(master_out['push_ghcr'], 'true')
+        self.assertEqual(master_out['push_dockerhub'], 'true')
+
+        tag_out = run_plan({
+            'EVENT_NAME': 'push',
+            'REF_TYPE': 'tag',
+            'REF_NAME': 'v0.2.0',
+        })
+        self.assertEqual(tag_out['version'], 'v0.2.0')
+        self.assertEqual(tag_out['target'], 'all')
+        self.assertEqual(tag_out['also_latest'], 'true')
+        self.assertEqual(tag_out['push'], 'true')
+        self.assertEqual(tag_out['push_ghcr'], 'true')
+        self.assertEqual(tag_out['push_dockerhub'], 'true')
+
+        rc_out = run_plan({
+            'EVENT_NAME': 'push',
+            'REF_TYPE': 'tag',
+            'REF_NAME': 'v0.2.0-rc.1',
+        })
+        self.assertEqual(rc_out['also_latest'], 'false')
+        self.assertEqual(rc_out['push_ghcr'], 'true')
+        self.assertEqual(rc_out['push_dockerhub'], 'true')
+
+        dry_out = run_plan({
+            'EVENT_NAME': 'workflow_dispatch',
+            'REF_TYPE': 'branch',
+            'REF_NAME': 'master',
+            'INPUT_PUSH': 'false',
+        })
+        self.assertEqual(dry_out['version'], 'dev-abcdef12')
+        self.assertEqual(dry_out['push'], 'false')
+        self.assertEqual(dry_out['push_ghcr'], 'false')
+        self.assertEqual(dry_out['push_dockerhub'], 'false')
+
+        dh_core = run_plan({
+            'EVENT_NAME': 'workflow_dispatch',
+            'REF_TYPE': 'branch',
+            'REF_NAME': 'master',
+            'INPUT_VERSION': 'master',
+            'INPUT_TARGET': 'core-only',
+            'INPUT_PUSH': 'true',
+            'INPUT_REGISTRY': 'dockerhub',
+        })
+        self.assertEqual(dh_core['target'], 'core-only')
+        self.assertEqual(dh_core['push'], 'true')
+        self.assertEqual(dh_core['push_ghcr'], 'false')
+        self.assertEqual(dh_core['push_dockerhub'], 'true')
+
+        ghcr_only = run_plan({
+            'EVENT_NAME': 'workflow_dispatch',
+            'REF_TYPE': 'branch',
+            'REF_NAME': 'master',
+            'INPUT_PUSH': 'true',
+            'INPUT_REGISTRY': 'ghcr',
+        })
+        self.assertEqual(ghcr_only['push'], 'true')
+        self.assertEqual(ghcr_only['push_ghcr'], 'true')
+        self.assertEqual(ghcr_only['push_dockerhub'], 'false')
+
+        both_plugins = run_plan({
+            'EVENT_NAME': 'workflow_dispatch',
+            'REF_TYPE': 'branch',
+            'REF_NAME': 'master',
+            'INPUT_TARGET': 'plugins-only',
+            'INPUT_PLUGINS': 'sqlserver',
+            'INPUT_PUSH': 'true',
+            'INPUT_REGISTRY': 'both',
+        })
+        self.assertEqual(both_plugins['push'], 'true')
+        self.assertEqual(both_plugins['push_ghcr'], 'true')
+        self.assertEqual(both_plugins['push_dockerhub'], 'false')
+
+        run_plan(
+            {
+                'EVENT_NAME': 'workflow_dispatch',
+                'REF_TYPE': 'branch',
+                'REF_NAME': 'master',
+                'INPUT_TARGET': 'plugins-only',
+                'INPUT_PLUGINS': 'sqlserver',
+                'INPUT_PUSH': 'true',
+                'INPUT_REGISTRY': 'dockerhub',
+            },
+            expect_fail=True,
+        )
 
 
 if __name__ == '__main__':

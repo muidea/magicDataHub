@@ -1,6 +1,8 @@
 name: Release Core and Plugin Images
 on:
   push:
+    branches:
+      - master
     tags:
       - 'v*'
   workflow_dispatch:
@@ -37,10 +39,19 @@ on:
         default: false
         type: boolean
       push:
-        description: Push verified images to ghcr.io/muidea
+        description: Push verified images to selected registry (ghcr.io/muidea and/or Docker Hub)
         required: false
         default: false
         type: boolean
+      registry:
+        description: Target registry when push is enabled (both, dockerhub, or ghcr)
+        required: false
+        default: both
+        type: choice
+        options:
+          - both
+          - dockerhub
+          - ghcr
       modorch_mqtt_ref:
         description: Branch/tag/SHA of muidea/modorch-mqtt when Cargo.toml uses local sibling path
         required: false
@@ -81,6 +92,8 @@ jobs:
       profile: ${{ steps.resolve.outputs.profile }}
       also_latest: ${{ steps.resolve.outputs.also_latest }}
       push: ${{ steps.resolve.outputs.push }}
+      push_ghcr: ${{ steps.resolve.outputs.push_ghcr }}
+      push_dockerhub: ${{ steps.resolve.outputs.push_dockerhub }}
       checkout_mqtt: ${{ steps.resolve.outputs.checkout_mqtt }}
       checkout_fedengine: ${{ steps.resolve.outputs.checkout_fedengine }}
       extensions_base_url: ${{ steps.resolve.outputs.extensions_base_url }}
@@ -105,6 +118,7 @@ jobs:
           INPUT_PROFILE: ${{ inputs.profile }}
           INPUT_ALSO_LATEST: ${{ inputs.also_latest }}
           INPUT_PUSH: ${{ inputs.push }}
+          INPUT_REGISTRY: ${{ inputs.registry }}
           INPUT_EXT_BASE_URL: ${{ inputs.extensions_base_url }}
         run: |
           python3 - <<'PY'
@@ -124,7 +138,17 @@ jobs:
               selected_plugins = list(PLUGIN_TO_EXT.keys())
               profile = 'release'
               also_latest = 'false' if '-' in version else 'true'
-              push = 'true'
+              push_ghcr = 'true'
+              push_dockerhub = 'true'
+              ext_base_url = ''
+          elif os.environ['EVENT_NAME'] == 'push' and os.environ['REF_TYPE'] == 'branch' and os.environ['REF_NAME'] == 'master':
+              version = 'master'
+              target = 'core-only'
+              selected_plugins = []
+              profile = 'release'
+              also_latest = 'false'
+              push_ghcr = 'true'
+              push_dockerhub = 'true'
               ext_base_url = ''
           else:
               version = os.environ.get('INPUT_VERSION', '').strip() or f"dev-{os.environ['COMMIT_SHA'][:8]}"
@@ -144,10 +168,18 @@ jobs:
               profile = os.environ.get('INPUT_PROFILE', 'release').strip() or 'release'
               assert profile in ('release', 'dev'), f'invalid profile: {profile}'
               also_latest = 'true' if os.environ.get('INPUT_ALSO_LATEST') == 'true' else 'false'
-              push = 'true' if os.environ.get('INPUT_PUSH') == 'true' else 'false'
+              do_push = os.environ.get('INPUT_PUSH') == 'true'
+              registry = os.environ.get('INPUT_REGISTRY', 'both').strip() or 'both'
+              assert registry in ('both', 'dockerhub', 'ghcr'), f'invalid registry: {registry}'
+              if do_push and registry == 'dockerhub' and target == 'plugins-only':
+                  raise AssertionError('registry=dockerhub is only supported when target builds core images (all or core-only)')
+              push_ghcr = 'true' if (do_push and registry in ('both', 'ghcr')) else 'false'
+              push_dockerhub = 'true' if (do_push and registry in ('both', 'dockerhub') and target != 'plugins-only') else 'false'
               ext_base_url = os.environ.get('INPUT_EXT_BASE_URL', '').strip()
               if ext_base_url:
                   assert ext_base_url.startswith('https://'), 'extensions_base_url must use https://'
+
+          push = 'true' if (push_ghcr == 'true' or push_dockerhub == 'true') else 'false'
 
           assert re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}', version), f'invalid image tag: {version}'
 
@@ -174,6 +206,8 @@ jobs:
               'profile': profile,
               'also_latest': also_latest,
               'push': push,
+              'push_ghcr': push_ghcr,
+              'push_dockerhub': push_dockerhub,
               'checkout_mqtt': checkout_mqtt,
               'checkout_fedengine': checkout_fedengine,
               'extensions_base_url': ext_base_url,
@@ -347,12 +381,28 @@ jobs:
       - name: Restore executable permissions on downloaded binaries
         run: chmod 0755 "$RUNNER_TEMP/rust-artifacts/bin/"*
       - name: Log in to GitHub Container Registry
-        if: needs.plan.outputs.push == 'true'
+        if: needs.plan.outputs.push_ghcr == 'true'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Validate Docker Hub credentials
+        if: needs.plan.outputs.push_dockerhub == 'true'
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+        run: |
+          if [ -z "$DOCKER_USERNAME" ] || [ -z "$DOCKER_PASSWORD" ]; then
+            echo '::error::DOCKER_USERNAME and DOCKER_PASSWORD secrets are required to publish to Docker Hub' >&2
+            exit 1
+          fi
+      - name: Log in to Docker Hub
+        if: needs.plan.outputs.push_dockerhub == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
       - name: Build, verify, and optionally publish OCI images
         env:
           REL_VERSION: ${{ needs.plan.outputs.version }}
@@ -360,7 +410,9 @@ jobs:
           REL_PLUGINS: ${{ needs.plan.outputs.plugins }}
           REL_PROFILE: ${{ needs.plan.outputs.profile }}
           REL_ALSO_LATEST: ${{ needs.plan.outputs.also_latest }}
-          REL_PUSH: ${{ needs.plan.outputs.push }}
+          REL_PUSH_GHCR: ${{ needs.plan.outputs.push_ghcr }}
+          REL_PUSH_DOCKERHUB: ${{ needs.plan.outputs.push_dockerhub }}
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
           MDH_ORACLE_ODBC_URL: ${{ vars.MDH_ORACLE_ODBC_URL }}
           MDH_ORACLE_ODBC_SHA256: ${{ vars.MDH_ORACLE_ODBC_SHA256 }}
           MDH_DB2_ODBC_URL: ${{ vars.MDH_DB2_ODBC_URL }}
@@ -385,14 +437,25 @@ jobs:
             --verify
             --manifest-out "$RUNNER_TEMP/release-manifest.json"
           )
+          if [ "$REL_TARGET" != "plugins-only" ]; then
+            dockerhub_ns="${DOCKER_USERNAME:-muidea}"
+            dockerhub_ns="${dockerhub_ns,,}"
+            cmd+=(--platform-repo "docker.io/${dockerhub_ns}/magicdatahub")
+          fi
           if [ -n "$REL_PLUGINS" ]; then
             cmd+=(--plugins "$REL_PLUGINS")
           fi
           if [ "$REL_ALSO_LATEST" = "true" ]; then
             cmd+=(--also-latest)
           fi
-          if [ "$REL_PUSH" = "true" ]; then
-            cmd+=(--require-clean --push)
+          if [ "$REL_PUSH_GHCR" = "true" ] || [ "$REL_PUSH_DOCKERHUB" = "true" ]; then
+            cmd+=(--require-clean)
+          fi
+          if [ "$REL_PUSH_GHCR" = "true" ]; then
+            cmd+=(--push)
+          fi
+          if [ "$REL_PUSH_DOCKERHUB" = "true" ]; then
+            cmd+=(--push-platform)
           fi
           log_file="$RUNNER_TEMP/release-images.log"
           if ! PYTHONUNBUFFERED=1 stdbuf -oL -eL "${cmd[@]}" 2>&1 | tee "$log_file"; then
@@ -421,12 +484,15 @@ jobs:
               raise SystemExit(0)
           data = json.loads(path.read_text(encoding='utf-8'))
           lines = [
-              f"### Release Images (`{data['tag_prefix']}`, version `{data['version']}`, pushed=`{data['pushed']}`)",
+              (
+                  f"### Release Images (`{data['tag_prefix']}`, version `{data['version']}`, "
+                  f"pushed_ghcr=`{data['pushed']}`, pushed_dockerhub=`{data.get('pushed_platform', False)}`)"
+              ),
               "",
               "| Image | Size (MiB) | Image ID |",
               "|---|---:|---|",
           ]
-          for item in data['images']:
+          for item in data['images'] + data.get('platform_images', []):
               mib = item['size_bytes'] / (1024 * 1024)
               lines.append(f"| `{item['image']}` | {mib:.1f} | `{item['id']}` |")
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as fh:

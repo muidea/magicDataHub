@@ -1,25 +1,17 @@
 # 线上构建与发布运行手册
 
-本文档记录 `magicDataHub` 的线上发行版本锁定基线，以及通过 [release-images.yml](~/codespace/magicDataHub/.github/workflows/release-images.yml) 在线编译并发布核心与按需插件 OCI 镜像至 `ghcr.io/muidea` 的标准流程。
+本文档记录 `magicDataHub` 的线上发行版本锁定基线，以及通过 [release-images.yml](~/codespace/magicDataHub/.github/workflows/release-images.yml) 在线编译并发布核心/按需插件 OCI 镜像至 `ghcr.io/muidea` 以及平台集成镜像至 Docker Hub（`docker.io/muidea/magicdatahub`）的标准流程。
 
 ## 1. 线上发行基线档案
 
-### `v0.2.1` 锁定基线（全栈升级 `modorch v0.0.4` / `modorch-mqtt v0.1.1` / `modorch-fedengine v0.1.1`）
+### 当前 `master` / `v0.2.1` 锁定基线（全栈升级 `modorch v0.0.4` / `modorch-mqtt v0.1.1` / `modorch-fedengine v0.1.1`）
 
 - **Workspace 版本**：`0.2.1`（[Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L6)）
 - **固定上游 Git revision**（见 [Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L13-L16)）：
   - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
   - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
   - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `2ebfd9aa083b0f34a4c3795b4c890d0fc5c160e8`（`v0.1.1`）
-- **定制 DuckDB v2.0.0 扩展**：沿用下方已验证锁定版本（无变更）。
-
-### 当前 `master` 依赖基线（对齐上游 `v0.1.0` 正式标签）
-
-- **Workspace 版本**：`0.2.0`（[Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L6)）
-- **固定上游 Git revision**（见 [Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L13-L16)）：
-  - `modorch`：`https://github.com/muidea/modorch-rs` @ `336ba20196044e1b81fb2ca297a18b5e258a5800`（`v0.0.3`）
-  - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `4f3b9580642e7e6480187e7eb84bbf71aad68919`（`v0.1.0`）
-  - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `ea4d6b45ddd880185604748722d99697bbfadaeb`（`v0.1.0`）
+- **平台集成镜像别名**：推送 `master` 分支或发布 `v*` 标签时，流水线会自动通过 `--platform-repo docker.io/${DOCKER_USERNAME}/magicdatahub` 将已验证的 `datahub-server`（携带 `io.platform.application=magicDataHub`、`io.platform.role=service`、`io.platform.runtime-provider=dataIntegration` 标签）同步发布为 `docker.io/muidea/magicdatahub:<tag>`；本地开发亦可通过 `scripts/build-images.py --service datahub-server --platform-tag docker.io/muidea/magicdatahub:<tag>` 生成供 `magicPlatform` 使用的原生运行提供方镜像。
 - **定制 DuckDB v2.0.0 扩展**：沿用下方 `v0.2.0` 锁定版本（无变更）。
 
 ### `v0.2.0` 锁定基线（9-DB DDL/DML 补齐与跨库时间/会话时区统一）
@@ -65,15 +57,20 @@
    python3 scripts/verify-dependency-identity.py --write-identity
    ./scripts/check.sh
    ```
-3. **预演验证并推送正式发行标签**：
+3. **仓库 Secrets 与触发模式**：
+   - 发布至 Docker Hub 需要在 GitHub 仓库或组织 Secrets 中配置与 `magicRunner` / `magicBase` / `magicCas` / `magicFile` / `magicWebPortal` 一致的 `DOCKER_USERNAME` 与 `DOCKER_PASSWORD`；推送至 `ghcr.io/muidea` 使用工作流内置 `GITHUB_TOKEN`。
+   - **自动开发主干构建（`push` 至 `master`）**：自动以 `target=core-only`、`version=master`、`profile=release` 构建并验证 3 个核心镜像，门禁全绿后发布 `ghcr.io/muidea/{mqtt-server,fedengine-server,datahub-server}:master` 及 `docker.io/muidea/magicdatahub:master`（不覆盖 `:latest`）。
+4. **预演验证并推送正式发行标签**：
    - 将审核后的改动提交并推送至 `origin master`；
-   - 建议先在 GitHub Actions 手动触发 `Release Core and Plugin Images`（`workflow_dispatch`：`target=all`，`profile=release`，`push=false`）确认完整构筑与验证全绿（若商业 ODBC 驱动需由默认固定基础镜像替换为独立厂商源，可在仓库 Variables 设置 `MDH_<VENDOR>_ODBC_URL` 与 `MDH_<VENDOR>_ODBC_SHA256`）；
-   - 验证无误后推送新发行标签触发正式发布至 `ghcr.io/muidea`：
+   - 如需先预演不推送，或在手动触发时限定目标仓库，可在 GitHub Actions 手动运行 `Release Core and Plugin Images`（`workflow_dispatch`）：
+     - 预演验证：`target=all`，`profile=release`，`push=false`（若商业 ODBC 驱动需由默认固定基础镜像替换为独立厂商源，可在仓库 Variables 设置 `MDH_<VENDOR>_ODBC_URL` 与 `MDH_<VENDOR>_ODBC_SHA256`）；
+     - 仅发布或补推单个仓库时可通过 `registry` 选择 `both` / `dockerhub` / `ghcr`（`dockerhub` 目标需包含核心镜像构建，即 `target` 为 `all` 或 `core-only`，对应脚本参数 `--platform-repo docker.io/<ns>/magicdatahub --push-platform`）；
+   - 验证无误后推送新发行标签同时发布至 `ghcr.io/muidea` 与 Docker Hub：
      ```sh
      git tag vX.Y.Z
      git push origin vX.Y.Z
      ```
-     流水线会自动构筑并验证全部 3 个核心镜像与 5 个插件镜像，全部门禁通过后推送 `:vX.Y.Z` 与 `:latest`。随后可在 GitHub Releases 页面为该标签补充发行说明。
+     流水线会自动构筑并验证全部 3 个核心镜像与 5 个插件镜像，全部门禁通过后推送 `ghcr.io/muidea/*:{vX.Y.Z,latest}` 以及 `docker.io/muidea/magicdatahub:{vX.Y.Z,latest}`（预发布标签如 `vX.Y.Z-rc.1` 不打 `:latest`）。随后可在 GitHub Releases 页面为该标签补充发行说明。
 
 ## 3. 本地开发实例迁移说明
 

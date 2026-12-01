@@ -91,13 +91,21 @@ FailFast 运行故障返回非零；外部进程管理器可在进程实际退�
 - **按需 OCI 插件镜像**：`datahub-plugin-{sqlserver,oracle,db2,hana,dameng}` 以非 root 只读 distroless Init Container（`mdh-plugin-init`）分发，并将对应扩展与厂商 ODBC 驱动同步到共享只读插件卷 `/opt/magicdatahub/plugins`，由 `unixODBC` 通过 `ODBCSYSINI=/opt/magicdatahub/plugins/odbc` 与预置 `LD_LIBRARY_PATH` 加载；其中 `db2`/`hana`/`dameng` 共享同一个 `odbc_catalog_scanner` 基础层。
 - **能力查询与用户编排**：管理 API `GET /api/v1/plugins` 返回 11 类数据源的扩展与 ODBC 驱动就绪状态；用户直接使用 [deploy/docker-compose.yml](~/codespace/magicDataHub/deploy/docker-compose.yml)（如 `docker compose up -d` 或 `docker compose --profile oracle --profile dameng up -d`）。
 - **统一打包、在线构建与验证**：
-  - [release-images.yml](~/codespace/magicDataHub/.github/workflows/release-images.yml) 支持按 `v*` 标签或 `workflow_dispatch`（`all` / `core-only` / `plugins-only`）在线编译并发布全部核心与按需插件镜像至 `ghcr.io/muidea`；
+  - [release-images.yml](~/codespace/magicDataHub/.github/workflows/release-images.yml) 在 `push` 到 `master` 时自动构建并验证核心镜像，发布 `ghcr.io/muidea/{mqtt-server,fedengine-server,datahub-server}:master` 与 `docker.io/muidea/magicdatahub:master`；在 `v*` 标签或 `workflow_dispatch`（`all` / `core-only` / `plugins-only`，`registry` 支持 `both` / `dockerhub` / `ghcr`）下在线编译、验证并发布镜像；
   - [prepare-extensions.py](~/codespace/magicDataHub/scripts/prepare-extensions.py) 支持 `--fetch-releases` 从 `scripts/acceptance/sources.json` 固定的 5 个定制扩展 GitHub Release 资产拉取、解压并校验 SHA-256（强制屏蔽官方 `extensions.duckdb.org`）；
   - [stage-vendor-drivers.py](~/codespace/magicDataHub/scripts/stage-vendor-drivers.py) 支持 `--vendor-drivers-source image` 从 digest 固定的 `muidea/magicdatahub-runtime-base` 提取商业 ODBC 驱动，并支持通过 `MDH_{ORACLE,DB2,HANA,DAMENG}_ODBC_URL` / `MDH_<VENDOR>_ODBC_SHA256` 变量单独覆盖单个厂商驱动；
-  - `scripts/release-images.py --tag-prefix ghcr.io/muidea --version v0.1.0 --also-latest --verify` 统一完成构建、[verify-images.py](~/codespace/magicDataHub/scripts/verify-images.py) 核心验证与 [verify-plugins.py](~/codespace/magicDataHub/scripts/verify-plugins.py) 插件及 `ldd` 完整性检查（并支持 `--target plugins-only --plugins <list>` 单独验证指定插件镜像）。
+  - `scripts/release-images.py --tag-prefix ghcr.io/muidea --platform-repo docker.io/muidea/magicdatahub --version v0.1.0 --also-latest --verify` 统一完成构建、[verify-images.py](~/codespace/magicDataHub/scripts/verify-images.py) 核心验证、平台镜像标签校验与 [verify-plugins.py](~/codespace/magicDataHub/scripts/verify-plugins.py) 插件及 `ldd` 完整性检查（并支持 `--target plugins-only --plugins <list>` 单独验证指定插件镜像，`--push` / `--push-platform` 分别推送 `ghcr.io` 与 Docker Hub 平台镜像）。
 
 ## CI 与真实版本固定
 
-[verify.yml](~/codespace/magicDataHub/.github/workflows/verify.yml) 在 push/PR 自动执行不依赖外部 checkout 的源码格式、Python 语法、YAML 与工作流校验、证据门禁与 Compose 配置检查；[release-images.yml](~/codespace/magicDataHub/.github/workflows/release-images.yml) 在手动触发或 `v*` 标签推送时在线下载已固定的定制扩展发布包、编译 Rust 二进制、打包核心与插件 OCI 镜像并完成全套验证后推送至 `ghcr.io/muidea`。
+[verify.yml](~/codespace/magicDataHub/.github/workflows/verify.yml) 在 push/PR 自动执行不依赖外部 checkout 的源码格式、Python 语法、YAML 与工作流校验、证据门禁与 Compose 配置检查；[release-images.yml](~/codespace/magicDataHub/.github/workflows/release-images.yml) 在 `master` 分支推送、`v*` 标签推送或手动触发时在线下载已固定的定制扩展发布包、编译 Rust 二进制、打包核心（与按需插件）OCI 镜像并完成全套验证后，按目标仓库配置推送至 `ghcr.io/muidea` 及 Docker Hub（`docker.io/muidea/magicdatahub`，使用仓库 Secrets `DOCKER_USERNAME` / `DOCKER_PASSWORD`）。
 
 框架与两业务库均已固定正式 Git revision，首个线上发行版 `v0.1.0` 已发布至 `ghcr.io/muidea`；版本基线与后续发版执行步骤见[线上构建与发布运行手册](~/codespace/magicDataHub/docs/release-checklist.md)与[定制 DuckDB 扩展发布与锁定](~/codespace/magicDataHub/docs/extension-release.md)。
+
+## 平台集成模式镜像与非 root UID 兼容
+
+通过 `magicPlatform`（`magicPanel` / `magicInstaller`）在线安装 `magicDataHub` 时：
+
+- **镜像产物**：使用 `--service datahub-server --platform-tag docker.io/muidea/magicdatahub:master` 构建并标记集成镜像，携带平台资产 Label（`io.platform.application=magicDataHub`、`io.platform.role=service`、`io.platform.runtime-provider=dataIntegration`）；若宿主机 Git 将 HTTPS 重写为 SSH，可执行 Cargo 前设置 `CARGO_NET_GIT_FETCH_WITH_CLI=true`。
+- **层权限与多非 root UID 兼容**：镜像默认 OCI `USER 65532:65532`，同时 [runtime-core.Dockerfile](~/codespace/magicDataHub/docker/runtime-core.Dockerfile) 与 [build-images.py](~/codespace/magicDataHub/scripts/build-images.py) 显式规范 `/opt/magicdatahub` 的目录/可执行与配置权限为 `0755`/`0644`。因此当平台底座在无 `CAP_CHOWN` 环境下以部署操作者 `UID:GID` 运行容器、`--read-only` 根文件系统与 `--cap-drop ALL` 时，容器仍可正常读取二进制/动态库/扩展/配置，并读写自身私有的 `/opt/magicdatahub/var` 与 `/var/app/secret` 挂载。
+- **可选端口与 TLS**：集成模式下容器默认仅在平台内部网络提供服务，`pgwire-host-port`、`mqtt-host-port` 与 `pgwire-tls-enabled` 默认关闭，仅在安装参数显式声明后由控制面发布或启用。

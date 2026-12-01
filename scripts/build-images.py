@@ -209,6 +209,42 @@ def build_core_base():
     return CORE_BASE_TAG
 
 
+PLATFORM_TAG_RE = re.compile(
+    r'^[a-z0-9]+(?:[._/-][a-z0-9]+)*:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'
+)
+
+
+def validate_platform_tag(tag: str) -> str:
+    value = (tag or '').strip()
+    if not PLATFORM_TAG_RE.fullmatch(value):
+        raise SystemExit(f'Invalid --platform-tag image reference: {tag!r}')
+    return value
+
+
+def normalize_layer_permissions(
+    root: Path,
+    executable_rel_paths: tuple[str, ...] = (),
+) -> None:
+    """Normalize layer modes to 0755/0644 so both UID 65532 and aligned non-root UIDs can execute and read."""
+    executables = {p.strip('/') for p in executable_rel_paths}
+    if root.is_dir():
+        os.chmod(root, 0o755)
+    for item in root.rglob('*'):
+        if item.is_symlink():
+            continue
+        if item.is_dir():
+            os.chmod(item, 0o755)
+        elif item.is_file():
+            rel = item.relative_to(root).as_posix()
+            name = item.name
+            is_exec = (
+                rel in executables
+                or name.endswith('.so')
+                or '.so.' in name
+            )
+            os.chmod(item, 0o755 if is_exec else 0o644)
+
+
 def oci_labels(version_label: str, revision: str, created: str, title: str):
     return [
         '--label', 'org.opencontainers.image.source=https://github.com/muidea/magicDataHub',
@@ -395,6 +431,7 @@ def main():
     parser.add_argument('--profile', choices=['dev', 'release'], default='dev')
     parser.add_argument('--version-tag', help='version tag override (defaults to --profile)')
     parser.add_argument('--also-latest', action='store_true', help='also tag built images as :latest')
+    parser.add_argument('--platform-tag', help='additional OCI tag applied to datahub-server (e.g. docker.io/muidea/magicdatahub:master)')
     parser.add_argument('--service', choices=SERVICES)
     parser.add_argument('--extensions-dir', type=Path)
     parser.add_argument('--duckdb-library-dir', type=Path)
@@ -429,6 +466,7 @@ def main():
     tag_name = args.version_tag or args.profile
     assert re.fullmatch(r'[a-z0-9]+(?:[._/-][a-z0-9]+)*', args.tag_prefix), 'invalid image prefix'
     assert re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}', tag_name), 'invalid image tag'
+    platform_tag = validate_platform_tag(args.platform_tag) if args.platform_tag else None
 
     selected_services = [] if args.plugins_only else ([args.service] if args.service else list(SERVICES))
     selected_plugins = parse_selected_plugins(args)
@@ -561,6 +599,9 @@ def main():
                 'native_files': native_files,
             }
             (layer_app / 'provenance.json').write_text(json.dumps(provenance, indent=2) + '\n', encoding='utf-8')
+            normalize_layer_permissions(layer_duckdb)
+            normalize_layer_permissions(layer_extensions)
+            normalize_layer_permissions(layer_app, executable_rel_paths=('bin/service',))
             tag = f'{args.tag_prefix}/{service}:{tag_name}'
             labels = oci_labels(tag_name, states['magicDataHub']['head'], created, f'magicDataHub {service}')
             if service == 'datahub-server':
@@ -582,13 +623,18 @@ def main():
             )
             if args.also_latest:
                 subprocess.run(['docker', 'tag', tag, f'{args.tag_prefix}/{service}:latest'], check=True)
-            print(json.dumps({
+            if platform_tag and service == 'datahub-server':
+                subprocess.run(['docker', 'tag', tag, platform_tag], check=True)
+            summary = {
                 'image': tag,
                 'status': 'Built',
                 'profile': args.profile,
                 'clean_git_inputs': clean,
                 'remote_reproducibility': 'VerifiedOnline' if remote_ci else 'NotRun',
-            }), flush=True)
+            }
+            if platform_tag and service == 'datahub-server':
+                summary['platform_tag'] = platform_tag
+            print(json.dumps(summary), flush=True)
 
     if selected_plugins:
         build_plugin_images(
