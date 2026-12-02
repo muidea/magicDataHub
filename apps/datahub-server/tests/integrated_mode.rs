@@ -1019,3 +1019,350 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
     auth_task.abort();
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn integrated_plaintext_source_hosting_lifecycle() -> Result<()> {
+    let fixture = IntegratedFixture::new("t001", false, None);
+    let running = fixture.start().await?;
+    let web_addr = running
+        .endpoints
+        .iter()
+        .find(|e| e.protocol == "management")
+        .unwrap()
+        .address;
+
+    let create_body = json!({
+        "id": "src_plain",
+        "kind": "postgres",
+        "catalog_alias": "pg_plain",
+        "default_schema": "public",
+        "allowed_schemas": ["public"],
+        "connection": {
+            "host": "10.20.30.40",
+            "port": 5432,
+            "database": "bizdb",
+            "username": "ro_user",
+            "password": "plain-secret-value",
+            "ssl_mode": "prefer"
+        }
+    })
+    .to_string();
+    let (st, resp, _) = http_call(
+        web_addr,
+        "POST",
+        "/api/v1/namespaces/t001/sources",
+        Some(&fixture.token),
+        &[("Idempotency-Key", "create-plain-1")],
+        Some(&create_body),
+    )
+    .await;
+    assert_eq!(st, 202, "POST plain source failed: {resp}");
+
+    let secret_path = fixture.dir.join("secrets/t001/src_plain.secret");
+    let raw_secret = std::fs::read_to_string(&secret_path)?;
+    assert!(raw_secret.contains("host='10.20.30.40' port=5432"));
+    assert!(raw_secret.contains("password='plain-secret-value'"));
+
+    let (st, list_raw, _) = http_call(
+        web_addr,
+        "GET",
+        "/api/v1/namespaces/t001/sources",
+        Some(&fixture.token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(st, 200);
+    assert!(!list_raw.contains("plain-secret-value"));
+    let sources: serde_json::Value = serde_json::from_str(&list_raw)?;
+    let src = &sources.as_array().unwrap()[0];
+    assert_eq!(src["connection_summary"]["auth_mode"], "managed_secret");
+    assert_eq!(src["connection_summary"]["host"], "10.20.30.40");
+    assert!(src["connection_summary"].get("password").is_none());
+
+    let wait_source_idle = |op_token: &str| {
+        let token = op_token.to_owned();
+        async move {
+            for _ in 0..50 {
+                let (st, raw, _) = http_call(
+                    web_addr,
+                    "GET",
+                    "/api/v1/namespaces/t001/sources/src_plain",
+                    Some(&token),
+                    &[],
+                    None,
+                )
+                .await;
+                assert_eq!(st, 200);
+                let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+                if v.get("current_operation").is_none_or(|op| op.is_null()) {
+                    return v;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            panic!("source operation remained pending too long");
+        }
+    };
+
+    let src = wait_source_idle(&fixture.token).await;
+    assert_eq!(src["connection_summary"]["auth_mode"], "managed_secret");
+    assert_eq!(src["connection_summary"]["host"], "10.20.30.40");
+    assert!(src["connection_summary"].get("password").is_none());
+
+    let incarnation = src["incarnation"].as_str().unwrap().to_owned();
+    let desired_revision = src["desired_revision"].as_u64().unwrap();
+    let patch_body = json!({
+        "target": {
+            "incarnation": incarnation,
+            "expected_revision": desired_revision
+        },
+        "connection": {
+            "host": "10.20.30.41",
+            "port": 5433,
+            "database": "bizdb",
+            "username": "ro_user",
+            "password": ""
+        }
+    })
+    .to_string();
+    let (st, patch_resp, _) = http_call(
+        web_addr,
+        "PATCH",
+        "/api/v1/namespaces/t001/sources/src_plain",
+        Some(&fixture.token),
+        &[("Idempotency-Key", "patch-plain-1")],
+        Some(&patch_body),
+    )
+    .await;
+    assert_eq!(st, 202, "PATCH plain source failed: {patch_resp}");
+    let updated_secret = std::fs::read_to_string(&secret_path)?;
+    assert!(updated_secret.contains("host='10.20.30.41' port=5433"));
+    assert!(updated_secret.contains("password='plain-secret-value'"));
+
+    let get_json = wait_source_idle(&fixture.token).await;
+    let rev2 = get_json["desired_revision"].as_u64().unwrap();
+
+    let disable_body = json!({
+        "target": {
+            "incarnation": incarnation,
+            "expected_revision": rev2
+        }
+    })
+    .to_string();
+    let (st, dis_resp, _) = http_call(
+        web_addr,
+        "POST",
+        "/api/v1/namespaces/t001/sources/src_plain/disable",
+        Some(&fixture.token),
+        &[("Idempotency-Key", "dis-plain-1")],
+        Some(&disable_body),
+    )
+    .await;
+    assert_eq!(st, 202, "DISABLE plain source failed: {dis_resp}");
+
+    let get_json3 = wait_source_idle(&fixture.token).await;
+    let rev3 = get_json3["desired_revision"].as_u64().unwrap();
+
+    let del_body = json!({
+        "target": {
+            "incarnation": incarnation,
+            "expected_revision": rev3
+        }
+    })
+    .to_string();
+    let (st, del_resp, _) = http_call(
+        web_addr,
+        "DELETE",
+        "/api/v1/namespaces/t001/sources/src_plain",
+        Some(&fixture.token),
+        &[("Idempotency-Key", "del-plain-1")],
+        Some(&del_body),
+    )
+    .await;
+    assert_eq!(st, 202, "DELETE plain source failed: {del_resp}");
+    for _ in 0..50 {
+        if !secret_path.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(!secret_path.exists());
+    assert!(
+        !fixture
+            .dir
+            .join("secrets/t001/.managed/src_plain.meta.json")
+            .exists()
+    );
+
+    running.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn integrated_mqtt_p2_tenant_routes_and_cross_tenant_isolation() -> Result<()> {
+    let fixture = IntegratedFixture::new("*", false, None);
+    let running = fixture.start().await?;
+    let web_addr = running
+        .endpoints
+        .iter()
+        .find(|e| e.protocol == "management")
+        .unwrap()
+        .address;
+    let mqtt_addr = running
+        .endpoints
+        .iter()
+        .find(|e| e.protocol == "mqtt")
+        .unwrap()
+        .address;
+
+    for ns in ["t001", "t002"] {
+        let (st, _, _) = http_call(
+            web_addr,
+            "PUT",
+            &format!("/api/v1/namespaces/{ns}/mqtt/domain"),
+            Some(&fixture.token),
+            &[],
+            Some(r#"{"enabled":true,"allowed_protocols":["5.0"]}"#),
+        )
+        .await;
+        assert_eq!(st, 200);
+        let (st, _, _) = http_call(
+            web_addr,
+            "PUT",
+            &format!("/api/v1/namespaces/{ns}/mqtt/credentials/dev1"),
+            Some(&fixture.token),
+            &[],
+            Some(r#"{"password":"dev-password-1","role":"device","enabled":true}"#),
+        )
+        .await;
+        assert_eq!(st, 200);
+    }
+
+    let mut c1 = TcpStream::connect(mqtt_addr).await?;
+    c1.write_all(&encode_connect_50(
+        "t001-dev",
+        Some(("t001:dev1", "dev-password-1")),
+    ))
+    .await?;
+    assert_eq!(read_mqtt_packet(&mut c1).await?.1[1], 0);
+    c1.write_all(&encode_subscribe(1, "alerts/#", 1, true))
+        .await?;
+    assert_eq!(read_mqtt_packet(&mut c1).await?.0, 0x90);
+
+    let mut c2 = TcpStream::connect(mqtt_addr).await?;
+    c2.write_all(&encode_connect_50(
+        "t002-dev",
+        Some(("t002:dev1", "dev-password-1")),
+    ))
+    .await?;
+    assert_eq!(read_mqtt_packet(&mut c2).await?.1[1], 0);
+    c2.write_all(&encode_subscribe(1, "alerts/#", 1, true))
+        .await?;
+    assert_eq!(read_mqtt_packet(&mut c2).await?.0, 0x90);
+
+    let mut pub1 = encode_publish_v5("alerts/temp", br#"{"n":"t1"}"#, None, None, &[]);
+    pub1[0] |= 0x01; // RETAIN
+    c1.write_all(&pub1).await?;
+    let mut pub2 = encode_publish_v5("alerts/temp", br#"{"n":"t2"}"#, None, None, &[]);
+    pub2[0] |= 0x01; // RETAIN
+    c2.write_all(&pub2).await?;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    // 1) Topic match for t001 only matches t001-dev and strips prefix.
+    let (st, match_raw, _) = http_call(
+        web_addr,
+        "GET",
+        "/api/v1/namespaces/t001/mqtt/topics/match?topic=alerts/temp",
+        Some(&fixture.token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(st, 200, "topics/match failed: {match_raw}");
+    let match_json: serde_json::Value = serde_json::from_str(&match_raw)?;
+    assert_eq!(match_json["topic"], "alerts/temp");
+    let matches = match_json["matches"].as_array().unwrap();
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0]["client_id"], "t001-dev");
+    assert_eq!(matches[0]["matched_filters"], json!(["alerts/#"]));
+
+    // 2) Retained detail returns t001 payload, and DELETE only deletes t001's retained message.
+    let (st, ret_raw, _) = http_call(
+        web_addr,
+        "GET",
+        "/api/v1/namespaces/t001/mqtt/retained/detail?topic=alerts/temp",
+        Some(&fixture.token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(st, 200, "retained/detail failed: {ret_raw}");
+    let ret_json: serde_json::Value = serde_json::from_str(&ret_raw)?;
+    assert_eq!(ret_json["item"]["topic"], "alerts/temp");
+    assert_eq!(ret_json["item"]["payload_preview"], r#"{"n":"t1"}"#);
+
+    let (st, del_raw, _) = http_call(
+        web_addr,
+        "DELETE",
+        "/api/v1/namespaces/t001/mqtt/retained?topic=alerts/temp",
+        Some(&fixture.token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(st, 200);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&del_raw)?["deleted"],
+        true
+    );
+
+    // t002 retained message remains untouched!
+    let (st, t2_ret, _) = http_call(
+        web_addr,
+        "GET",
+        "/api/v1/namespaces/t002/mqtt/retained/detail?topic=alerts/temp",
+        Some(&fixture.token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(st, 200);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&t2_ret)?["item"]["payload_preview"],
+        r#"{"n":"t2"}"#
+    );
+
+    // 3) Events endpoint isolates t001 from t002 and strips tenant prefix in retained_deleted details.
+    let (st, ev_raw, _) = http_call(
+        web_addr,
+        "GET",
+        "/api/v1/namespaces/t001/mqtt/events?limit=20",
+        Some(&fixture.token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(st, 200);
+    assert!(!ev_raw.contains("t002-dev"));
+    assert!(ev_raw.contains("t001-dev"));
+    assert!(ev_raw.contains("topic=alerts/temp"));
+
+    // 4) Per D1, tenant MQTT online publish route must NOT be exposed.
+    let (st, _, _) = http_call(
+        web_addr,
+        "POST",
+        "/api/v1/namespaces/t001/mqtt/publish",
+        Some(&fixture.token),
+        &[],
+        Some(r#"{"topic":"alerts/temp","payload":"x","qos":0,"retain":false}"#),
+    )
+    .await;
+    assert!(
+        st == 404 || st == 405,
+        "unexpected publish route status: {st}"
+    );
+
+    drop((c1, c2));
+    running.shutdown().await?;
+    Ok(())
+}

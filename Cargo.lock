@@ -665,12 +665,19 @@ dependencies = [
 name = "datahub-fedengine"
 version = "0.2.1"
 dependencies = [
+ "axum",
+ "bytes",
  "datahub-app",
  "datahub-config",
  "datahub-web",
  "modorch",
  "modorch-fedengine",
+ "serde",
+ "serde_json",
+ "tokio",
  "toml",
+ "tower",
+ "tracing",
 ]
 
 [[package]]

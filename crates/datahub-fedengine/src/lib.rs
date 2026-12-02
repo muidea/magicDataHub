@@ -7,7 +7,9 @@ use modorch::ComponentRef;
 use modorch_fedengine::{
     FedEngineBundle, FedEngineConfig, FedEngineProfile, FedEngineRegisteredComponents,
 };
-use std::{net::SocketAddr, path::Path, sync::Arc};
+use std::{net::SocketAddr, path::Path, path::PathBuf, sync::Arc};
+
+mod credentials_proxy;
 
 pub struct Plan {
     config: FedEngineConfig,
@@ -148,11 +150,15 @@ impl Plan {
             return None;
         }
         let slot: RouterSlot = Arc::default();
+        let credentials_directory = PathBuf::from(&self.config.management.credentials_directory);
         let contribution = WebContribution {
             service: "fedengine",
             requires: vec![ComponentRef::initiator("management-api")],
             slot: Some(Arc::clone(&slot)),
             builder: None,
+            wrapper: Some(Arc::new(move |router| {
+                credentials_proxy::wrap_router(router, credentials_directory.clone())
+            })),
         };
         Some((slot, contribution))
     }

@@ -121,6 +121,7 @@ impl Plan {
                     registry.clone(),
                 )
             })),
+            wrapper: None,
         }
     }
     pub fn register(self, composition: &mut Composition) -> Result<Arc<MqttRegisteredComponents>> {

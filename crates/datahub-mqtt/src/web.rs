@@ -225,12 +225,31 @@ pub(crate) fn router(
             get(ns_get_topic_filters),
         )
         .route(
+            "/api/v1/namespaces/{ns}/mqtt/topics/match",
+            get(ns_get_topic_match),
+        )
+        .route(
             "/api/v1/namespaces/{ns}/mqtt/topics/active",
             get(ns_get_active_topics),
         )
         .route(
             "/api/v1/namespaces/{ns}/mqtt/retained",
-            get(ns_get_retained_list),
+            get(ns_get_retained_list).delete(ns_delete_retained),
+        )
+        .route(
+            "/api/v1/namespaces/{ns}/mqtt/retained/detail",
+            get(ns_get_retained_detail),
+        )
+        .route("/api/v1/namespaces/{ns}/mqtt/events", get(ns_get_events))
+        .route(
+            "/api/v1/namespaces/{ns}/mqtt/publish",
+            axum::routing::any(|| async {
+                api_error(
+                    StatusCode::NOT_FOUND,
+                    "tenant MQTT publish is disabled",
+                    "NOT_FOUND",
+                )
+            }),
         )
         .with_state(state)
 }
@@ -1217,6 +1236,191 @@ async fn ns_get_retained_list(
                     })
                     .collect();
                 Some(json!({ "items": items, "next": next }))
+            }
+            _ => None,
+        },
+    )
+    .await
+}
+
+fn build_tenant_topic(ns: &str, raw_topic: &str) -> std::result::Result<String, Box<Response>> {
+    let clean = raw_topic.trim_start_matches('/');
+    if clean.is_empty() || clean.contains('+') || clean.contains('#') || clean.contains('\0') {
+        return Err(Box::new(api_error(
+            StatusCode::BAD_REQUEST,
+            "主题名称无效：不能为空且不能包含通配符 + / #",
+            "BAD_REQUEST",
+        )));
+    }
+    Ok(format!("{ns}/{clean}"))
+}
+
+async fn ns_get_topic_match(
+    State(state): State<MqttWebState>,
+    Path(ns): Path<String>,
+    Query(q): Query<TopicQuery>,
+) -> Response {
+    if let Err(resp) = require_registry(&state, &ns) {
+        return *resp;
+    }
+    let full_topic = match build_tenant_topic(&ns, &q.topic) {
+        Ok(t) => t,
+        Err(resp) => return *resp,
+    };
+    let prefix = format!("{ns}/");
+    call_json(
+        &state,
+        AdminRequest::MatchTopic { topic: full_topic },
+        |reply| match reply {
+            AdminReply::TopicMatch(mut result) => {
+                result.topic = result
+                    .topic
+                    .strip_prefix(&prefix)
+                    .unwrap_or(&result.topic)
+                    .to_owned();
+                result.matches = result
+                    .matches
+                    .into_iter()
+                    .filter_map(|mut entry| {
+                        let stripped: Vec<String> = entry
+                            .matched_filters
+                            .into_iter()
+                            .filter_map(|f| f.strip_prefix(&prefix).map(str::to_owned))
+                            .collect();
+                        if stripped.is_empty() {
+                            return None;
+                        }
+                        entry.matched_filters = stripped;
+                        Some(entry)
+                    })
+                    .collect();
+                Some(result)
+            }
+            _ => None,
+        },
+    )
+    .await
+}
+
+async fn ns_get_retained_detail(
+    State(state): State<MqttWebState>,
+    Path(ns): Path<String>,
+    Query(q): Query<TopicQuery>,
+) -> Response {
+    if let Err(resp) = require_registry(&state, &ns) {
+        return *resp;
+    }
+    let full_topic = match build_tenant_topic(&ns, &q.topic) {
+        Ok(t) => t,
+        Err(resp) => return *resp,
+    };
+    let prefix = format!("{ns}/");
+    call_json(
+        &state,
+        AdminRequest::GetRetained { topic: full_topic },
+        |reply| match reply {
+            AdminReply::RetainedDetail(item) => {
+                let item = item.map(|mut info| {
+                    info.topic = info
+                        .topic
+                        .strip_prefix(&prefix)
+                        .unwrap_or(&info.topic)
+                        .to_owned();
+                    info
+                });
+                Some(json!({ "item": item }))
+            }
+            _ => None,
+        },
+    )
+    .await
+}
+
+async fn ns_delete_retained(
+    State(state): State<MqttWebState>,
+    Path(ns): Path<String>,
+    Query(q): Query<TopicQuery>,
+) -> Response {
+    if let Err(resp) = require_registry(&state, &ns) {
+        return *resp;
+    }
+    let full_topic = match build_tenant_topic(&ns, &q.topic) {
+        Ok(t) => t,
+        Err(resp) => return *resp,
+    };
+    call_json(
+        &state,
+        AdminRequest::DeleteRetained { topic: full_topic },
+        |reply| match reply {
+            AdminReply::RetainedDeleted(deleted) => Some(json!({ "deleted": deleted })),
+            _ => None,
+        },
+    )
+    .await
+}
+
+async fn ns_get_events(
+    State(state): State<MqttWebState>,
+    Path(ns): Path<String>,
+    Query(q): Query<EventsQuery>,
+) -> Response {
+    if let Err(resp) = require_registry(&state, &ns) {
+        return *resp;
+    }
+    let limit = q.limit.unwrap_or(50).clamp(1, 256);
+
+    // Resolve known client_id -> owner domain so events from other namespaces never leak.
+    let mut client_domains = std::collections::HashMap::<String, String>::new();
+    let mut cursor: Option<String> = None;
+    for _ in 0..16 {
+        match call_admin(
+            &state,
+            AdminRequest::ListClients {
+                after: cursor,
+                limit: 256,
+            },
+        )
+        .await
+        {
+            Ok(AdminReply::Clients { items, next }) => {
+                for item in items {
+                    client_domains.insert(item.client_id, item.owner.domain);
+                }
+                if next.is_none() {
+                    break;
+                }
+                cursor = next;
+            }
+            Ok(_) => return unexpected_reply(),
+            Err(resp) => return resp,
+        }
+    }
+
+    let topic_prefix = format!("topic={ns}/");
+    call_json(
+        &state,
+        AdminRequest::ListEvents { limit: 256 },
+        |reply| match reply {
+            AdminReply::Events(items) => {
+                let filtered: Vec<_> = items
+                    .into_iter()
+                    .filter_map(|mut ev| {
+                        if let Some(cid) = &ev.client_id {
+                            if client_domains.get(cid).is_some_and(|d| d == &ns) {
+                                Some(ev)
+                            } else {
+                                None
+                            }
+                        } else if let Some(rest) = ev.detail.strip_prefix(&topic_prefix) {
+                            ev.detail = format!("topic={rest}");
+                            Some(ev)
+                        } else {
+                            None
+                        }
+                    })
+                    .take(limit)
+                    .collect();
+                Some(json!({ "items": filtered }))
             }
             _ => None,
         },

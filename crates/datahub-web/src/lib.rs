@@ -34,6 +34,7 @@ pub const MANAGEMENT_WEB_ID: &str = "management-web";
 
 pub type RouterSlot = Arc<Mutex<Option<Router>>>;
 pub type RouterBuilder = Arc<dyn Fn(&RuntimeContext) -> Router + Send + Sync>;
+pub type RouterWrapper = Arc<dyn Fn(Router) -> Router + Send + Sync>;
 
 /// Service module plugged into the unified Web console.
 #[derive(Clone)]
@@ -42,6 +43,7 @@ pub struct WebContribution {
     pub requires: Vec<ComponentRef>,
     pub slot: Option<RouterSlot>,
     pub builder: Option<RouterBuilder>,
+    pub wrapper: Option<RouterWrapper>,
 }
 
 /// Shared read-only listener status for observation.
@@ -378,6 +380,8 @@ impl Initiator for WebGatewayInitiator {
             );
 
         for contribution in &self.contributions {
+            let mut contribution_router = Router::new();
+            let mut has_routes = false;
             if let Some(slot) = &contribution.slot {
                 let sub = slot.lock().unwrap().take().ok_or_else(|| {
                     FrameworkError::InvalidConfig(format!(
@@ -385,10 +389,18 @@ impl Initiator for WebGatewayInitiator {
                         contribution.service
                     ))
                 })?;
-                router = router.merge(sub);
+                contribution_router = contribution_router.merge(sub);
+                has_routes = true;
             }
             if let Some(builder) = &contribution.builder {
-                router = router.merge(builder(ctx));
+                contribution_router = contribution_router.merge(builder(ctx));
+                has_routes = true;
+            }
+            if has_routes {
+                if let Some(wrapper) = &contribution.wrapper {
+                    contribution_router = wrapper(contribution_router);
+                }
+                router = router.merge(contribution_router);
             }
         }
 
