@@ -793,6 +793,20 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
                             "expiresInSecs": 300
                         }),
                     )
+                } else if req["namespace"] == "t001"
+                    && req["username"] == "missing-ep"
+                    && req["password"] == "api-key-no-ep"
+                {
+                    (
+                        "200 OK",
+                        json!({
+                            "allowed": true,
+                            "subject": "account:7",
+                            "namespace": "t001",
+                            "allowedProtocols": ["5.0"],
+                            "expiresInSecs": 300
+                        }),
+                    )
                 } else {
                     ("403 Forbidden", json!({ "allowed": false }))
                 };
@@ -843,6 +857,28 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
     )
     .await;
     assert_eq!(st, 200);
+
+    // Negative auth checks: empty password and missing endpointId must both return 0x87 (Not Authorized).
+    let mut empty_pw = TcpStream::connect(mqtt_addr).await?;
+    empty_pw
+        .write_all(&encode_connect_50(
+            "empty-pw-1",
+            Some(("t001:endpoint:102", "")),
+        ))
+        .await?;
+    let (_, empty_pw_ack) = read_mqtt_packet(&mut empty_pw).await?;
+    assert_eq!(empty_pw_ack[1], 0x87);
+
+    let mut missing_ep = TcpStream::connect(mqtt_addr).await?;
+    missing_ep
+        .write_all(&encode_connect_50(
+            "missing-ep-1",
+            Some(("t001:missing-ep", "api-key-no-ep")),
+        ))
+        .await?;
+    let (_, missing_ep_ack) = read_mqtt_packet(&mut missing_ep).await?;
+    assert_eq!(missing_ep_ack[1], 0x87);
+    drop((empty_pw, missing_ep));
 
     // 2) Internal $magic-gateway connects over TCP MQTT 5.0 and subscribes to shared queue.
     let mut gw = TcpStream::connect(mqtt_addr).await?;

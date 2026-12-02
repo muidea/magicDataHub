@@ -341,7 +341,10 @@ async fn call_auth_endpoint(
                 }
             }
         }
-        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+        if status == StatusCode::BAD_REQUEST
+            || status == StatusCode::UNAUTHORIZED
+            || status == StatusCode::FORBIDDEN
+        {
             return Err(AuthError::Denied);
         }
         if !status.is_success() {
@@ -494,6 +497,9 @@ impl PlatformAuthHandler {
         let Some(endpoint) = platform.mqtt_auth_endpoint.as_deref() else {
             return Err(AuthError::Denied);
         };
+        if password.is_empty() {
+            return Err(AuthError::Denied);
+        }
         let password_str = std::str::from_utf8(password.as_ref()).map_err(|_| AuthError::Denied)?;
         let resp = call_auth_endpoint(
             endpoint,
@@ -652,10 +658,8 @@ impl PlatformAuthHandler {
         let Some(rel) = pub_ctx.topic.strip_prefix(&prefix) else {
             return Err(AuthError::Denied);
         };
-        {
-            if !self.domain_enabled(ns) {
-                return Err(AuthError::Denied);
-            }
+        if !self.domain_enabled(ns) {
+            return Err(AuthError::Denied);
         }
         let resp_rel = match pub_ctx.response_topic.as_deref() {
             Some(rt) => Some(rt.strip_prefix(&prefix).ok_or(AuthError::Denied)?),
