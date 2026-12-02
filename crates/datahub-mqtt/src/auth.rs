@@ -814,8 +814,8 @@ mod tests {
     }
 
     #[test]
-    fn valid_mqtt_username_accepts_endpoint_colon_and_rejects_wildcards() {
-        assert!(valid_mqtt_username("endpoint:42"));
+    fn valid_mqtt_username_accepts_subscription_client_id_and_rejects_wildcards() {
+        assert!(valid_mqtt_username("client-sub-01"));
         assert!(valid_mqtt_username("sensor-01"));
         assert!(!valid_mqtt_username(""));
         assert!(!valid_mqtt_username("$sys"));

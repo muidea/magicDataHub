@@ -779,14 +779,14 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
                         }),
                     )
                 } else if req["namespace"] == "t001"
-                    && req["username"] == "endpoint:102"
+                    && req["username"] == "client-sub-02"
                     && req["password"] == "api-key-secret-2"
                 {
                     (
                         "200 OK",
                         json!({
                             "allowed": true,
-                            "subject": "endpoint:102",
+                            "subject": "client-sub-02",
                             "namespace": "t001",
                             "endpointId": "102",
                             "allowedProtocols": ["5.0"],
@@ -863,7 +863,7 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
     empty_pw
         .write_all(&encode_connect_50(
             "empty-pw-1",
-            Some(("t001:endpoint:102", "")),
+            Some(("t001:client-sub-02", "")),
         ))
         .await?;
     let (_, empty_pw_ack) = read_mqtt_packet(&mut empty_pw).await?;
@@ -938,12 +938,12 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
         );
     }
 
-    // 4) MQTT 5.0 CAS Endpoint credential tests spoofing strip + Response Topic + Correlation Data.
+    // 4) MQTT 5.0 subscription clientId credential tests spoofing strip + Response Topic + Correlation Data.
     let mut sensor = TcpStream::connect(mqtt_addr).await?;
     sensor
         .write_all(&encode_connect_50(
             "sensor-01",
-            Some(("t001:endpoint:102", "api-key-secret-2")),
+            Some(("t001:client-sub-02", "api-key-secret-2")),
         ))
         .await?;
     assert_eq!(read_mqtt_packet(&mut sensor).await?.1[1], 0);
@@ -996,7 +996,7 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
     assert!(
         delivered
             .user_properties
-            .contains(&("x-magic-verified-subject".into(), "endpoint:102".into()))
+            .contains(&("x-magic-verified-subject".into(), "client-sub-02".into()))
     );
     assert!(
         delivered
@@ -1009,7 +1009,7 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
     bad_rt
         .write_all(&encode_connect_50(
             "sensor-bad",
-            Some(("t001:endpoint:102", "api-key-secret-2")),
+            Some(("t001:client-sub-02", "api-key-secret-2")),
         ))
         .await?;
     assert_eq!(read_mqtt_packet(&mut bad_rt).await?.1[1], 0);
@@ -1039,7 +1039,7 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
     let mut c311 = TcpStream::connect(mqtt_addr).await?;
     c311.write_all(&encode_connect_311(
         "c311-deny",
-        Some(("t001:endpoint:102", "api-key-secret-2")),
+        Some(("t001:client-sub-02", "api-key-secret-2")),
     ))
     .await?;
     let (_, rej) = read_mqtt_packet(&mut c311).await?;
