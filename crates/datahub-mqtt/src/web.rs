@@ -1,10 +1,10 @@
-use crate::auth::{CredentialRole, TenantMqttRegistry, UpsertCredential, parse_protocol_labels};
+use crate::auth::{TenantMqttRegistry, parse_protocol_labels};
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::{get, post, put},
+    routing::{get, post},
 };
 use modorch::{
     ComponentConfig, ComponentDescriptor, ComponentRef, Destination, ExternalEventHub,
@@ -200,14 +200,6 @@ pub(crate) fn router(
         .route(
             "/api/v1/namespaces/{ns}/mqtt/domain",
             get(ns_get_domain).put(ns_put_domain),
-        )
-        .route(
-            "/api/v1/namespaces/{ns}/mqtt/credentials",
-            get(ns_list_credentials),
-        )
-        .route(
-            "/api/v1/namespaces/{ns}/mqtt/credentials/{username}",
-            put(ns_upsert_credential).delete(ns_delete_credential),
         )
         .route("/api/v1/namespaces/{ns}/mqtt/stats", get(ns_get_stats))
         .route("/api/v1/namespaces/{ns}/mqtt/clients", get(ns_get_clients))
@@ -778,112 +770,6 @@ async fn ns_put_domain(
     (
         StatusCode::OK,
         Json(json!({ "domain": updated, "disconnected_sessions": disconnected })),
-    )
-        .into_response()
-}
-
-async fn ns_list_credentials(
-    State(state): State<MqttWebState>,
-    Path(ns): Path<String>,
-) -> Response {
-    let registry = match require_registry(&state, &ns) {
-        Ok(reg) => reg,
-        Err(resp) => return *resp,
-    };
-    (
-        StatusCode::OK,
-        Json(json!({ "items": registry.list_credentials(&ns) })),
-    )
-        .into_response()
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct UpsertCredentialBody {
-    password: Option<String>,
-    #[serde(default)]
-    role: CredentialRole,
-    #[serde(default = "default_enabled")]
-    enabled: bool,
-    allowed_protocols: Option<Vec<String>>,
-}
-
-fn default_enabled() -> bool {
-    true
-}
-
-async fn ns_upsert_credential(
-    State(state): State<MqttWebState>,
-    Path((ns, username)): Path<(String, String)>,
-    Json(body): Json<UpsertCredentialBody>,
-) -> Response {
-    let registry = match require_registry(&state, &ns) {
-        Ok(reg) => reg,
-        Err(resp) => return *resp,
-    };
-    let parsed_protocols = match body.allowed_protocols.as_deref() {
-        Some(labels) => match parse_protocol_labels(labels) {
-            Ok(parsed) => Some(parsed),
-            Err(msg) => return api_error(StatusCode::BAD_REQUEST, msg, "BAD_REQUEST"),
-        },
-        None => None,
-    };
-    let view = match registry.upsert_credential(
-        &ns,
-        UpsertCredential {
-            username: &username,
-            password: body.password.as_deref(),
-            role: body.role,
-            enabled: body.enabled,
-            allowed_protocols: parsed_protocols,
-        },
-    ) {
-        Ok(view) => view,
-        Err(msg) => return api_error(StatusCode::BAD_REQUEST, msg, "BAD_REQUEST"),
-    };
-    if !body.enabled || body.password.is_some() || body.role == CredentialRole::ReadOnly {
-        let _ = call_admin(
-            &state,
-            AdminRequest::DisconnectByPrincipal {
-                domain: ns,
-                subject: Some(username),
-                endpoint_id: None,
-            },
-        )
-        .await;
-    }
-    (StatusCode::OK, Json(json!({ "credential": view }))).into_response()
-}
-
-async fn ns_delete_credential(
-    State(state): State<MqttWebState>,
-    Path((ns, username)): Path<(String, String)>,
-) -> Response {
-    let registry = match require_registry(&state, &ns) {
-        Ok(reg) => reg,
-        Err(resp) => return *resp,
-    };
-    let removed = match registry.delete_credential(&ns, &username) {
-        Ok(removed) => removed,
-        Err(msg) => return api_error(StatusCode::BAD_REQUEST, msg, "BAD_REQUEST"),
-    };
-    let disconnected = match call_admin(
-        &state,
-        AdminRequest::DisconnectByPrincipal {
-            domain: ns,
-            subject: Some(username),
-            endpoint_id: None,
-        },
-    )
-    .await
-    {
-        Ok(AdminReply::DisconnectedCount(count)) => count,
-        Ok(_) => return unexpected_reply(),
-        Err(resp) => return resp,
-    };
-    (
-        StatusCode::OK,
-        Json(json!({ "deleted": removed, "disconnected_sessions": disconnected })),
     )
         .into_response()
 }

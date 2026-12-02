@@ -644,33 +644,36 @@ async fn integrated_control_plane_ready_probe_namespace_fence_and_super_console(
     .await;
     assert_eq!(st, 200);
 
-    let (st, bad_cred_resp, _) = http_call(
+    let (st, list_cred_resp, _) = http_call(
         web_addr,
-        "PUT",
-        "/api/v1/namespaces/t001/mqtt/credentials/bad",
+        "GET",
+        "/api/v1/namespaces/t001/mqtt/credentials",
         Some(&fixture.token),
         &[("X-Magic-Verified-Namespace", "t001")],
-        Some(r#"{"password":"device-password-1","endpoint_id":"ep-local-1","role":"device","enabled":true}"#),
+        None,
     )
     .await;
-    assert!(
-        st == 400 || st == 422,
-        "expected endpoint_id rejection, got {st}: {bad_cred_resp}"
+    assert_eq!(
+        st, 404,
+        "expected 404 for removed mqtt credentials GET: {list_cred_resp}"
     );
 
-    let (st, cred_resp, _) = http_call(
+    let (st, put_cred_resp, _) = http_call(
         web_addr,
         "PUT",
         "/api/v1/namespaces/t001/mqtt/credentials/dev1",
         Some(&fixture.token),
-        &[("X-Magic-Verified-Namespace", "t001")],
+        &[
+            ("X-Magic-Verified-Namespace", "t001"),
+            ("Idempotency-Key", "put-removed-cred-1"),
+        ],
         Some(r#"{"password":"device-password-1","role":"device","enabled":true}"#),
     )
     .await;
-    assert_eq!(st, 200);
-    assert!(!cred_resp.contains("device-password-1"));
-    assert!(!cred_resp.contains("password_sha256"));
-    assert!(!cred_resp.contains("endpoint_id"));
+    assert_eq!(
+        st, 404,
+        "expected 404 for removed mqtt credentials PUT: {put_cred_resp}"
+    );
 
     running.shutdown().await?;
 
@@ -775,6 +778,21 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
                             "expiresInSecs": 300
                         }),
                     )
+                } else if req["namespace"] == "t001"
+                    && req["username"] == "endpoint:102"
+                    && req["password"] == "api-key-secret-2"
+                {
+                    (
+                        "200 OK",
+                        json!({
+                            "allowed": true,
+                            "subject": "endpoint:102",
+                            "namespace": "t001",
+                            "endpointId": "102",
+                            "allowedProtocols": ["5.0"],
+                            "expiresInSecs": 300
+                        }),
+                    )
                 } else {
                     ("403 Forbidden", json!({ "allowed": false }))
                 };
@@ -814,7 +832,7 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
     anon.write_all(&encode_connect_311("anon-1", None)).await?;
     assert_ne!(read_mqtt_packet(&mut anon).await?.1[1], 0);
 
-    // Enable domain t001 and add local credential sensor1.
+    // Enable domain t001 (authentication goes exclusively through CAS callback).
     let (st, _, _) = http_call(
         web_addr,
         "PUT",
@@ -822,16 +840,6 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
         Some(&fixture.token),
         &[],
         Some(r#"{"enabled":true,"allowed_protocols":["3.1.1","5.0"]}"#),
-    )
-    .await;
-    assert_eq!(st, 200);
-    let (st, _, _) = http_call(
-        web_addr,
-        "PUT",
-        "/api/v1/namespaces/t001/mqtt/credentials/sensor1",
-        Some(&fixture.token),
-        &[],
-        Some(r#"{"password":"sensor-password-1","role":"device","enabled":true}"#),
     )
     .await;
     assert_eq!(st, 200);
@@ -894,12 +902,12 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
         );
     }
 
-    // 4) MQTT 5.0 local credential tests spoofing strip + Response Topic + Correlation Data.
+    // 4) MQTT 5.0 CAS Endpoint credential tests spoofing strip + Response Topic + Correlation Data.
     let mut sensor = TcpStream::connect(mqtt_addr).await?;
     sensor
         .write_all(&encode_connect_50(
             "sensor-01",
-            Some(("t001:sensor1", "sensor-password-1")),
+            Some(("t001:endpoint:102", "api-key-secret-2")),
         ))
         .await?;
     assert_eq!(read_mqtt_packet(&mut sensor).await?.1[1], 0);
@@ -945,10 +953,14 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
             .contains(&("x-magic-client-protocol".into(), "5.0".into()))
     );
     assert!(
-        !delivered
+        delivered
             .user_properties
-            .iter()
-            .any(|(k, _)| k == "x-magic-verified-endpoint-id")
+            .contains(&("x-magic-verified-endpoint-id".into(), "102".into()))
+    );
+    assert!(
+        delivered
+            .user_properties
+            .contains(&("x-magic-verified-subject".into(), "endpoint:102".into()))
     );
     assert!(
         delivered
@@ -961,7 +973,7 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
     bad_rt
         .write_all(&encode_connect_50(
             "sensor-bad",
-            Some(("t001:sensor1", "sensor-password-1")),
+            Some(("t001:endpoint:102", "api-key-secret-2")),
         ))
         .await?;
     assert_eq!(read_mqtt_packet(&mut bad_rt).await?.1[1], 0);
@@ -991,7 +1003,7 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
     let mut c311 = TcpStream::connect(mqtt_addr).await?;
     c311.write_all(&encode_connect_311(
         "c311-deny",
-        Some(("t001:sensor1", "sensor-password-1")),
+        Some(("t001:endpoint:102", "api-key-secret-2")),
     ))
     .await?;
     let (_, rej) = read_mqtt_packet(&mut c311).await?;
@@ -1200,7 +1212,92 @@ async fn integrated_plaintext_source_hosting_lifecycle() -> Result<()> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn integrated_mqtt_p2_tenant_routes_and_cross_tenant_isolation() -> Result<()> {
-    let fixture = IntegratedFixture::new("*", false, None);
+    let auth_listener = TcpListener::bind("127.0.0.1:0").await?;
+    let auth_addr = auth_listener.local_addr()?;
+    let fixture = IntegratedFixture::new(
+        "*",
+        false,
+        Some(&format!("http://{auth_addr}/internal/mqtt/auth")),
+    );
+    let expected_bearer = format!("Bearer {}", fixture.token);
+    let auth_task = tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = auth_listener.accept().await else {
+                break;
+            };
+            let expected_bearer = expected_bearer.clone();
+            tokio::spawn(async move {
+                let mut reader = BufReader::new(&mut stream);
+                let mut line = String::new();
+                if reader.read_line(&mut line).await.is_err() || line.is_empty() {
+                    return;
+                }
+                let mut len = 0usize;
+                let mut bearer_ok = false;
+                loop {
+                    let mut h = String::new();
+                    if reader.read_line(&mut h).await.is_err() || h == "\r\n" || h.is_empty() {
+                        break;
+                    }
+                    if let Some((k, v)) = h.split_once(':') {
+                        if k.eq_ignore_ascii_case("content-length") {
+                            len = v.trim().parse().unwrap_or(0);
+                        } else if k.eq_ignore_ascii_case("authorization")
+                            && v.trim() == expected_bearer
+                        {
+                            bearer_ok = true;
+                        }
+                    }
+                }
+                let mut body = vec![0u8; len];
+                let _ = reader.read_exact(&mut body).await;
+                let req: serde_json::Value = serde_json::from_slice(&body).unwrap_or(json!({}));
+                let (status, resp) = if !bearer_ok {
+                    ("401 Unauthorized", json!({ "allowed": false }))
+                } else if req["namespace"] == "t001"
+                    && req["username"] == "dev1"
+                    && req["password"] == "sk-t001"
+                {
+                    (
+                        "200 OK",
+                        json!({
+                            "allowed": true,
+                            "subject": "endpoint:201",
+                            "namespace": "t001",
+                            "endpointId": "201",
+                            "allowedProtocols": ["5.0"],
+                            "expiresInSecs": 300
+                        }),
+                    )
+                } else if req["namespace"] == "t002"
+                    && req["username"] == "dev1"
+                    && req["password"] == "sk-t002"
+                {
+                    (
+                        "200 OK",
+                        json!({
+                            "allowed": true,
+                            "subject": "endpoint:202",
+                            "namespace": "t002",
+                            "endpointId": "202",
+                            "allowedProtocols": ["5.0"],
+                            "expiresInSecs": 300
+                        }),
+                    )
+                } else {
+                    ("403 Forbidden", json!({ "allowed": false }))
+                };
+                let resp_bytes = serde_json::to_vec(&resp).unwrap();
+                let raw = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    resp_bytes.len()
+                );
+                let _ = stream.write_all(raw.as_bytes()).await;
+                let _ = stream.write_all(&resp_bytes).await;
+            });
+        }
+    });
+
     let running = fixture.start().await?;
     let web_addr = running
         .endpoints
@@ -1226,22 +1323,12 @@ async fn integrated_mqtt_p2_tenant_routes_and_cross_tenant_isolation() -> Result
         )
         .await;
         assert_eq!(st, 200);
-        let (st, _, _) = http_call(
-            web_addr,
-            "PUT",
-            &format!("/api/v1/namespaces/{ns}/mqtt/credentials/dev1"),
-            Some(&fixture.token),
-            &[],
-            Some(r#"{"password":"dev-password-1","role":"device","enabled":true}"#),
-        )
-        .await;
-        assert_eq!(st, 200);
     }
 
     let mut c1 = TcpStream::connect(mqtt_addr).await?;
     c1.write_all(&encode_connect_50(
         "t001-dev",
-        Some(("t001:dev1", "dev-password-1")),
+        Some(("t001:dev1", "sk-t001")),
     ))
     .await?;
     assert_eq!(read_mqtt_packet(&mut c1).await?.1[1], 0);
@@ -1252,7 +1339,7 @@ async fn integrated_mqtt_p2_tenant_routes_and_cross_tenant_isolation() -> Result
     let mut c2 = TcpStream::connect(mqtt_addr).await?;
     c2.write_all(&encode_connect_50(
         "t002-dev",
-        Some(("t002:dev1", "dev-password-1")),
+        Some(("t002:dev1", "sk-t002")),
     ))
     .await?;
     assert_eq!(read_mqtt_packet(&mut c2).await?.1[1], 0);
@@ -1364,5 +1451,6 @@ async fn integrated_mqtt_p2_tenant_routes_and_cross_tenant_isolation() -> Result
 
     drop((c1, c2));
     running.shutdown().await?;
+    auth_task.abort();
     Ok(())
 }

@@ -1,9 +1,7 @@
 //! Platform integrated MQTT authentication, mountpoint binding and model-agnostic ACL.
 #![forbid(unsafe_code)]
 use bytes::Bytes;
-use datahub_config::{
-    PlatformRuntime, SecretMaterial, read_non_symlink, sha256_hex, valid_startup_identifier,
-};
+use datahub_config::{PlatformRuntime, SecretMaterial, read_non_symlink, valid_startup_identifier};
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, StatusCode, header};
 use hyper_util::rt::TokioIo;
@@ -36,57 +34,12 @@ const AUTH_HTTP_TIMEOUT: Duration = Duration::from_secs(4);
 const MAX_AUTH_RESPONSE_BYTES: usize = 16 * 1024;
 const MAX_STATE_FILE_BYTES: usize = 4 * 1024 * 1024;
 
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum CredentialRole {
-    #[default]
-    Device,
-    Publisher,
-    ReadOnly,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct TenantMqttCredential {
-    pub username: String,
-    pub password_sha256: String,
-    #[serde(default)]
-    pub role: CredentialRole,
-    #[serde(default = "yes")]
-    pub enabled: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub allowed_protocols: Option<Vec<u8>>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct TenantMqttCredentialView {
-    pub username: String,
-    pub role: CredentialRole,
-    pub enabled: bool,
-    pub allowed_protocols: Option<Vec<String>>,
-}
-
-impl From<&TenantMqttCredential> for TenantMqttCredentialView {
-    fn from(c: &TenantMqttCredential) -> Self {
-        Self {
-            username: c.username.clone(),
-            role: c.role,
-            enabled: c.enabled,
-            allowed_protocols: c
-                .allowed_protocols
-                .as_ref()
-                .map(|list| protocol_labels(list)),
-        }
-    }
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TenantMqttDomain {
     #[serde(default)]
     pub enabled: bool,
     #[serde(default = "default_protocols")]
     pub allowed_protocols: Vec<u8>,
-    #[serde(default)]
-    pub credentials: BTreeMap<String, TenantMqttCredential>,
 }
 
 impl Default for TenantMqttDomain {
@@ -94,7 +47,6 @@ impl Default for TenantMqttDomain {
         Self {
             enabled: false,
             allowed_protocols: default_protocols(),
-            credentials: BTreeMap::new(),
         }
     }
 }
@@ -104,11 +56,6 @@ pub struct TenantMqttDomainView {
     pub namespace: String,
     pub enabled: bool,
     pub allowed_protocols: Vec<String>,
-    pub credential_count: usize,
-}
-
-fn yes() -> bool {
-    true
 }
 
 fn default_protocols() -> Vec<u8> {
@@ -165,14 +112,6 @@ struct PersistedRegistry {
     domains: BTreeMap<String, TenantMqttDomain>,
 }
 
-pub(crate) struct UpsertCredential<'a> {
-    pub username: &'a str,
-    pub password: Option<&'a str>,
-    pub role: CredentialRole,
-    pub enabled: bool,
-    pub allowed_protocols: Option<Vec<u8>>,
-}
-
 pub(crate) struct TenantMqttRegistry {
     platform: PlatformRuntime,
     state_file: Option<PathBuf>,
@@ -225,13 +164,11 @@ impl TenantMqttRegistry {
                 namespace: ns.to_owned(),
                 enabled: domain.enabled,
                 allowed_protocols: protocol_labels(&domain.allowed_protocols),
-                credential_count: domain.credentials.len(),
             },
             None => TenantMqttDomainView {
                 namespace: ns.to_owned(),
                 enabled: false,
                 allowed_protocols: protocol_labels(&default_protocols()),
-                credential_count: 0,
             },
         }
     }
@@ -257,88 +194,10 @@ impl TenantMqttRegistry {
             namespace: ns.to_owned(),
             enabled: domain.enabled,
             allowed_protocols: protocol_labels(&domain.allowed_protocols),
-            credential_count: domain.credentials.len(),
         };
         self.persist_locked(&next)?;
         *guard = next;
         Ok(view)
-    }
-
-    pub(crate) fn list_credentials(&self, ns: &str) -> Vec<TenantMqttCredentialView> {
-        let guard = self.state.read().unwrap();
-        guard
-            .domains
-            .get(ns)
-            .map(|d| d.credentials.values().map(Into::into).collect())
-            .unwrap_or_default()
-    }
-
-    pub(crate) fn upsert_credential(
-        &self,
-        ns: &str,
-        input: UpsertCredential<'_>,
-    ) -> std::result::Result<TenantMqttCredentialView, String> {
-        let UpsertCredential {
-            username,
-            password,
-            role,
-            enabled,
-            allowed_protocols,
-        } = input;
-        if !self.platform.allows_namespace(ns) {
-            return Err("namespace outside platform scope".into());
-        }
-        if !valid_credential_username(username) {
-            return Err("invalid MQTT credential username".into());
-        }
-        let mut guard = self.state.write().unwrap();
-        let mut next = guard.clone();
-        next.policy_version = next.policy_version.saturating_add(1).max(1);
-        let domain = next.domains.entry(ns.to_owned()).or_default();
-        let existing = domain.credentials.get(username);
-        let password_sha256 = match password {
-            Some(pw) => {
-                if pw.len() < 8 || pw.len() > 256 || pw.chars().any(char::is_control) {
-                    return Err("password must be 8..=256 non-control UTF-8 characters".into());
-                }
-                sha256_hex(pw.as_bytes())
-            }
-            None => existing.map(|c| c.password_sha256.clone()).ok_or_else(|| {
-                "password is required when creating a new MQTT credential".to_owned()
-            })?,
-        };
-        let cred = TenantMqttCredential {
-            username: username.to_owned(),
-            password_sha256,
-            role,
-            enabled,
-            allowed_protocols,
-        };
-        let view = TenantMqttCredentialView::from(&cred);
-        domain.credentials.insert(username.to_owned(), cred);
-        self.persist_locked(&next)?;
-        *guard = next;
-        Ok(view)
-    }
-
-    pub(crate) fn delete_credential(
-        &self,
-        ns: &str,
-        username: &str,
-    ) -> std::result::Result<bool, String> {
-        let mut guard = self.state.write().unwrap();
-        let mut next = guard.clone();
-        let removed = next
-            .domains
-            .get_mut(ns)
-            .and_then(|d| d.credentials.remove(username))
-            .is_some();
-        if removed {
-            next.policy_version = next.policy_version.saturating_add(1).max(1);
-            self.persist_locked(&next)?;
-            *guard = next;
-        }
-        Ok(removed)
     }
 
     fn persist_locked(&self, state: &PersistedRegistry) -> std::result::Result<(), String> {
@@ -362,11 +221,11 @@ impl TenantMqttRegistry {
     }
 }
 
-fn valid_credential_username(name: &str) -> bool {
+fn valid_mqtt_username(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 128
         && !name.starts_with('$')
-        && !name.contains([':', '\0', '/', '+', '#'])
+        && !name.contains(['\0', '/', '+', '#'])
         && !name.chars().any(|c| c.is_control() || c.is_whitespace())
 }
 
@@ -615,12 +474,12 @@ impl PlatformAuthHandler {
         let (ns, raw_user) = username.split_once(':').ok_or(AuthError::Denied)?;
         if !valid_startup_identifier(ns)
             || !platform.allows_namespace(ns)
-            || !valid_credential_username(raw_user)
+            || !valid_mqtt_username(raw_user)
         {
             return Err(AuthError::Denied);
         }
 
-        let (policy_version, domain_protocols, local_cred) = {
+        let (policy_version, domain_protocols) = {
             let guard = self.registry.state.read().unwrap();
             let domain = guard.domains.get(ns).ok_or(AuthError::Denied)?;
             if !domain.enabled {
@@ -629,35 +488,8 @@ impl PlatformAuthHandler {
             (
                 guard.policy_version.max(1),
                 domain.allowed_protocols.clone(),
-                domain.credentials.get(raw_user).cloned(),
             )
         };
-
-        if let Some(cred) = local_cred {
-            if !cred.enabled {
-                return Err(AuthError::Denied);
-            }
-            let actual_hex = sha256_hex(password.as_ref());
-            if !constant_time_eq_bytes(cred.password_sha256.as_bytes(), actual_hex.as_bytes()) {
-                return Err(AuthError::Denied);
-            }
-            let effective =
-                intersect_protocols(&domain_protocols, cred.allowed_protocols.as_deref());
-            if effective.is_empty() {
-                return Err(AuthError::Denied);
-            }
-            return Ok(AuthDecision::Principal(Principal {
-                key: PrincipalKey {
-                    domain: ns.to_owned(),
-                    subject: raw_user.to_owned(),
-                },
-                policy_version,
-                expires_at_ms: unix_time_ms().saturating_add(DEFAULT_EXPIRY_SECS * 1000),
-                mountpoint: Some(format!("{ns}/")),
-                endpoint_id: None,
-                allowed_protocols: Some(effective),
-            }));
-        }
 
         let Some(endpoint) = platform.mqtt_auth_endpoint.as_deref() else {
             return Err(AuthError::Denied);
@@ -672,12 +504,18 @@ impl PlatformAuthHandler {
             auth,
         )
         .await?;
+        let Some(endpoint_id) = resp.endpoint_id.as_deref() else {
+            return Err(AuthError::Denied);
+        };
         if !resp.allowed
             || resp.namespace != ns
             || !platform.allows_namespace(&resp.namespace)
             || resp.subject.is_empty()
             || resp.subject.len() > 256
             || resp.subject.chars().any(char::is_control)
+            || endpoint_id.is_empty()
+            || endpoint_id.len() > 128
+            || endpoint_id.chars().any(char::is_control)
         {
             return Err(AuthError::Denied);
         }
@@ -701,7 +539,7 @@ impl PlatformAuthHandler {
             policy_version,
             expires_at_ms: unix_time_ms().saturating_add(ttl * 1000),
             mountpoint: Some(format!("{ns}/")),
-            endpoint_id: resp.endpoint_id,
+            endpoint_id: Some(endpoint_id.to_owned()),
             allowed_protocols: Some(effective),
         }))
     }
@@ -815,18 +653,7 @@ impl PlatformAuthHandler {
             return Err(AuthError::Denied);
         };
         {
-            let guard = self.registry.state.read().unwrap();
-            let Some(domain) = guard.domains.get(ns) else {
-                return Err(AuthError::Denied);
-            };
-            if !domain.enabled {
-                return Err(AuthError::Denied);
-            }
-            if domain
-                .credentials
-                .get(&principal.key.subject)
-                .is_some_and(|c| c.role == CredentialRole::ReadOnly)
-            {
+            if !self.domain_enabled(ns) {
                 return Err(AuthError::Denied);
             }
         }
@@ -980,5 +807,17 @@ mod tests {
             Some("replies/sensor-01/reboot"),
             "sensor-01"
         ));
+    }
+
+    #[test]
+    fn valid_mqtt_username_accepts_endpoint_colon_and_rejects_wildcards() {
+        assert!(valid_mqtt_username("endpoint:42"));
+        assert!(valid_mqtt_username("sensor-01"));
+        assert!(!valid_mqtt_username(""));
+        assert!(!valid_mqtt_username("$sys"));
+        assert!(!valid_mqtt_username("a/b"));
+        assert!(!valid_mqtt_username("a+b"));
+        assert!(!valid_mqtt_username("a#b"));
+        assert!(!valid_mqtt_username("bad space"));
     }
 }
