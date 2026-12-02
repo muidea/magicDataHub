@@ -9,11 +9,12 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs::{self, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
+    time::{Duration, SystemTime},
 };
 
 #[cfg(unix)]
@@ -21,17 +22,37 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 
 const MAX_MANAGEMENT_BODY_BYTES: usize = 65_536;
 const MAX_RESPONSE_BODY_BYTES: usize = 16 * 1024 * 1024;
+const DISCOVERY_SECRET_TTL_SECS: u64 = 360;
+
+type SourceLockMap = Arc<Mutex<HashMap<(String, String), Arc<tokio::sync::Mutex<()>>>>>;
 
 #[derive(Clone)]
 pub(crate) struct CredentialsProxyState {
     credentials_directory: PathBuf,
+    source_locks: SourceLockMap,
 }
 
 impl CredentialsProxyState {
     pub(crate) fn new(credentials_directory: PathBuf) -> Self {
         Self {
             credentials_directory,
+            source_locks: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    async fn lock_source(&self, ns: &str, id: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let mutex = {
+            let mut guard = self
+                .source_locks
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            Arc::clone(
+                guard
+                    .entry((ns.to_owned(), id.to_owned()))
+                    .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+            )
+        };
+        mutex.lock_owned().await
     }
 }
 
@@ -298,6 +319,98 @@ fn discovery_secret_path(
     Ok(ns_canon.join(format!("discovery-{discovery_id}.secret")))
 }
 
+fn existing_ns_canon(base_dir: &Path, ns: &str) -> Option<PathBuf> {
+    if !valid_namespace(ns) {
+        return None;
+    }
+    let base_meta = fs::symlink_metadata(base_dir).ok()?;
+    if base_meta.file_type().is_symlink() || !base_meta.is_dir() {
+        return None;
+    }
+    let base_canon = base_dir.canonicalize().ok()?;
+    let ns_dir = base_canon.join(ns);
+    let ns_meta = fs::symlink_metadata(&ns_dir).ok()?;
+    if ns_meta.file_type().is_symlink() || !ns_meta.is_dir() {
+        return None;
+    }
+    let ns_canon = ns_dir.canonicalize().ok()?;
+    if !ns_canon.starts_with(&base_canon) {
+        return None;
+    }
+    Some(ns_canon)
+}
+
+fn existing_managed_paths(base_dir: &Path, ns: &str, id: &str) -> Option<FilePaths> {
+    if !valid_identifier(id) {
+        return None;
+    }
+    let ns_canon = existing_ns_canon(base_dir, ns)?;
+    let meta_dir = ns_canon.join(".managed");
+    Some(FilePaths {
+        secret: ns_canon.join(format!("{id}.secret")),
+        meta: meta_dir.join(format!("{id}.meta.json")),
+    })
+}
+
+fn remove_managed_files(base_dir: &Path, ns: &str, id: &str) {
+    let Some(paths) = existing_managed_paths(base_dir, ns, id) else {
+        return;
+    };
+    if paths.secret.exists() && check_no_symlink(&paths.secret).is_ok() {
+        let _ = fs::remove_file(&paths.secret);
+    }
+    if paths.meta.exists() && check_no_symlink(&paths.meta).is_ok() {
+        let _ = fs::remove_file(&paths.meta);
+    }
+}
+
+fn remove_discovery_secret_if_exists(base_dir: &Path, ns: &str, discovery_id: &str) {
+    if !valid_uuid(discovery_id) {
+        return;
+    }
+    let Some(ns_canon) = existing_ns_canon(base_dir, ns) else {
+        return;
+    };
+    let path = ns_canon.join(format!("discovery-{discovery_id}.secret"));
+    if path.exists() && check_no_symlink(&path).is_ok() {
+        let _ = fs::remove_file(&path);
+    }
+}
+
+fn cleanup_expired_discovery_secrets(base_dir: &Path, ns: &str) {
+    let Some(ns_canon) = existing_ns_canon(base_dir, ns) else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(&ns_canon) else {
+        return;
+    };
+    let ttl = Duration::from_secs(DISCOVERY_SECRET_TTL_SECS);
+    let now = SystemTime::now();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !name.starts_with("discovery-") || !name.ends_with(".secret") {
+            continue;
+        }
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            continue;
+        }
+        let expired = meta
+            .modified()
+            .ok()
+            .and_then(|mtime| now.duration_since(mtime).ok())
+            .is_some_and(|age| age >= ttl);
+        if expired {
+            let _ = fs::remove_file(&path);
+        }
+    }
+}
+
 fn escape_pg_dsn_value(value: &str) -> String {
     format!("'{}'", value.replace('\\', "\\\\").replace('\'', "\\'"))
 }
@@ -361,19 +474,67 @@ fn render_secret_payload(
     }
 }
 
-fn extract_quoted_dsn_field(raw: &str, key: &str, quote: char) -> Option<String> {
-    let needle = format!("{key}={quote}");
-    let start = raw.find(&needle)? + needle.len();
-    let mut out = String::new();
-    let mut chars = raw[start..].chars();
-    while let Some(ch) = chars.next() {
-        if ch == '\\' {
-            let escaped = chars.next()?;
-            out.push(escaped);
-        } else if ch == quote {
-            return Some(out);
+fn extract_quoted_dsn_field(raw: &str, target_key: &str, quote: char) -> Option<String> {
+    let chars: Vec<char> = raw.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        while i < chars.len() && chars[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= chars.len() {
+            break;
+        }
+        let key_start = i;
+        while i < chars.len() && chars[i] != '=' && !chars[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= chars.len() || chars[i] != '=' {
+            while i < chars.len() && !chars[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            continue;
+        }
+        let key: String = chars[key_start..i].iter().collect();
+        i += 1; // skip '='
+        if i >= chars.len() {
+            break;
+        }
+        let value = if chars[i] == quote {
+            i += 1;
+            let mut val = String::new();
+            let mut closed = false;
+            while i < chars.len() {
+                let ch = chars[i];
+                if ch == '\\' {
+                    if i + 1 < chars.len() {
+                        val.push(chars[i + 1]);
+                        i += 2;
+                    } else {
+                        i += 1;
+                        break;
+                    }
+                } else if ch == quote {
+                    i += 1;
+                    closed = true;
+                    break;
+                } else {
+                    val.push(ch);
+                    i += 1;
+                }
+            }
+            if !closed {
+                return None;
+            }
+            val
         } else {
-            out.push(ch);
+            let val_start = i;
+            while i < chars.len() && !chars[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            chars[val_start..i].iter().collect()
+        };
+        if key == target_key {
+            return Some(value);
         }
     }
     None
@@ -548,19 +709,54 @@ async fn intercept_credentials(
             handle_patch_source(&state, ns, id, request, next).await
         }
         (Method::DELETE, ["sources", id]) => {
+            if !valid_identifier(id) {
+                return next.run(request).await;
+            }
             let id_owned = (*id).to_owned();
+            let _guard = state.lock_source(ns, &id_owned).await;
             let response = next.run(request).await;
-            if response.status().is_success()
-                && valid_identifier(&id_owned)
-                && let Ok(paths) = managed_paths(&state.credentials_directory, ns, &id_owned)
-            {
-                let _ = fs::remove_file(&paths.secret);
-                let _ = fs::remove_file(&paths.meta);
+            if response.status().is_success() {
+                remove_managed_files(&state.credentials_directory, ns, &id_owned);
             }
             response
         }
         (Method::POST, ["discovery", id]) => {
             handle_start_discovery(&state, ns, id, request, next).await
+        }
+        (Method::GET, ["discovery", id]) | (Method::POST, ["discovery", id, "cancel"]) => {
+            cleanup_expired_discovery_secrets(&state.credentials_directory, ns);
+            let discovery_id = (*id).to_owned();
+            let response = next.run(request).await;
+            if !valid_uuid(&discovery_id) {
+                return response;
+            }
+            if response.status() == StatusCode::NOT_FOUND {
+                remove_discovery_secret_if_exists(&state.credentials_directory, ns, &discovery_id);
+                return response;
+            }
+            if !response.status().is_success() {
+                return response;
+            }
+            let (resp_parts, body) = response.into_parts();
+            let Ok(bytes) = to_bytes(body, MAX_RESPONSE_BODY_BYTES).await else {
+                return err_response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "INTERNAL",
+                    "读取实例发现响应失败",
+                );
+            };
+            let is_terminal = serde_json::from_slice::<Value>(&bytes)
+                .ok()
+                .and_then(|v| {
+                    v.get("status")
+                        .and_then(|s| s.as_str())
+                        .map(|s| s.to_ascii_lowercase())
+                })
+                .is_some_and(|s| matches!(s.as_str(), "succeeded" | "failed" | "canceled"));
+            if is_terminal {
+                remove_discovery_secret_if_exists(&state.credentials_directory, ns, &discovery_id);
+            }
+            Response::from_parts(resp_parts, Body::from(bytes))
         }
         _ => next.run(request).await,
     }
@@ -675,6 +871,7 @@ async fn handle_create_source(
         );
     };
 
+    let _guard = state.lock_source(ns, &source_id).await;
     let paths = match managed_paths(&state.credentials_directory, ns, &source_id) {
         Ok(p) => p,
         Err(_) => {
@@ -685,6 +882,13 @@ async fn handle_create_source(
             );
         }
     };
+    if paths.secret.exists() || paths.meta.exists() {
+        return err_response(
+            StatusCode::CONFLICT,
+            "23505",
+            "数据源托管凭据已存在，请先删除旧数据源或使用更新接口",
+        );
+    }
     let Ok(backup) = snapshot_files(&paths) else {
         return err_response(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -748,9 +952,10 @@ async fn handle_patch_source(
         return next.run(req).await;
     };
 
+    let _guard = state.lock_source(ns, id).await;
     let expected_managed_ref = format!("file:{ns}/{id}.secret");
     let Some(conn_val) = obj.get("connection").cloned() else {
-        // Explicit secret_ref patch without connection: clear old managed metadata if switched away.
+        // Explicit secret_ref patch without connection: clear old managed secret & metadata if switched away.
         let explicit_ref = obj
             .get("secret_ref")
             .and_then(|v| v.as_str())
@@ -762,9 +967,8 @@ async fn handle_patch_source(
             && explicit_ref
                 .as_deref()
                 .is_some_and(|r| r != expected_managed_ref)
-            && let Ok(paths) = managed_paths(&state.credentials_directory, ns, id)
         {
-            let _ = fs::remove_file(&paths.meta);
+            remove_managed_files(&state.credentials_directory, ns, id);
         }
         return resp;
     };
@@ -1018,6 +1222,7 @@ async fn handle_start_discovery(
             "编码发现凭据失败",
         );
     };
+    cleanup_expired_discovery_secrets(&state.credentials_directory, ns);
     let Ok(secret_path) = discovery_secret_path(&state.credentials_directory, ns, discovery_id)
     else {
         return err_response(
@@ -1310,9 +1515,166 @@ mod tests {
                 .to_string(),
             ))
             .unwrap();
-        let resp = app.oneshot(req).await.unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
         assert_eq!(resp.status(), StatusCode::CONFLICT);
         assert!(!cred_dir.join("t001/src_fail.secret").exists());
+
+        let _ = fs::remove_dir_all(cred_dir);
+    }
+
+    #[test]
+    fn dsn_password_tokenizer_ignores_username_spoof() {
+        let crafted = "host='10.0.0.1' port=5432 user='alice password=\'fake\'' password='real_pw' dbname='db'";
+        assert_eq!(
+            extract_password_from_secret("postgres", crafted).as_deref(),
+            Some("real_pw")
+        );
+    }
+
+    #[tokio::test]
+    async fn duplicate_create_conflict_patch_switch_delete_and_discovery_cleanup_are_safe() {
+        let cred_dir = temp_dir("mdh-cred-proxy-safety");
+        let discovery_id = "11111111-1111-4111-8111-111111111111";
+
+        let inner = Router::new()
+            .route(
+                "/api/v1/namespaces/{ns}/sources",
+                any(|| async {
+                    (StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response()
+                }),
+            )
+            .route(
+                "/api/v1/namespaces/{ns}/sources/{id}",
+                any(|| async {
+                    (StatusCode::ACCEPTED, Json(json!({ "ok": true }))).into_response()
+                }),
+            )
+            .route(
+                "/api/v1/namespaces/{ns}/discovery/{id}",
+                any(|req: Request<Body>| async move {
+                    if req.method() == Method::POST {
+                        (StatusCode::ACCEPTED, Json(json!({ "status": "running" }))).into_response()
+                    } else {
+                        (
+                            StatusCode::OK,
+                            Json(json!({ "status": "succeeded", "candidates": [] })),
+                        )
+                            .into_response()
+                    }
+                }),
+            );
+
+        let app = wrap_router(inner, cred_dir.clone());
+
+        // 1) Seed source_a with managed secret.
+        let create_a = Request::builder()
+            .method(Method::POST)
+            .uri("/api/v1/namespaces/t001/sources")
+            .body(Body::from(
+                json!({
+                    "id": "src_a",
+                    "kind": "postgres",
+                    "connection": { "host": "10.0.0.1", "port": 5432, "database": "db1", "username": "u1", "password": "pw1" }
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(create_a).await.unwrap().status(),
+            StatusCode::ACCEPTED
+        );
+        let secret_a = cred_dir.join("t001/src_a.secret");
+        let meta_a = cred_dir.join("t001/.managed/src_a.meta.json");
+        assert!(secret_a.exists() && meta_a.exists());
+
+        // Duplicate POST for src_a must return 409 and preserve existing secret contents!
+        let dup_a = Request::builder()
+            .method(Method::POST)
+            .uri("/api/v1/namespaces/t001/sources")
+            .body(Body::from(
+                json!({
+                    "id": "src_a",
+                    "kind": "postgres",
+                    "connection": { "host": "evil.host", "port": 5432, "database": "db2", "username": "u2", "password": "pw2" }
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(dup_a).await.unwrap().status(),
+            StatusCode::CONFLICT
+        );
+        assert!(
+            fs::read_to_string(&secret_a)
+                .unwrap()
+                .contains("password='pw1'")
+        );
+
+        // 2) PATCH switching to explicit secret_ref removes BOTH .meta.json and .secret.
+        let switch_ref = Request::builder()
+            .method(Method::PATCH)
+            .uri("/api/v1/namespaces/t001/sources/src_a")
+            .body(Body::from(
+                json!({
+                    "target": { "incarnation": "i1", "expected_revision": 1 },
+                    "secret_ref": "file:t001/external.secret"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(switch_ref).await.unwrap().status(),
+            StatusCode::ACCEPTED
+        );
+        assert!(!secret_a.exists());
+        assert!(!meta_a.exists());
+
+        // 3) DELETE on non-managed namespace t002 does not create .managed directory.
+        let del_t002 = Request::builder()
+            .method(Method::DELETE)
+            .uri("/api/v1/namespaces/t002/sources/non_managed")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(del_t002).await.unwrap().status(),
+            StatusCode::ACCEPTED
+        );
+        assert!(!cred_dir.join("t002").exists());
+
+        // 4) Discovery POST writes discovery secret; terminal GET deletes it cleanly.
+        let start_disc = Request::builder()
+            .method(Method::POST)
+            .uri(format!("/api/v1/namespaces/t001/discovery/{discovery_id}"))
+            .body(Body::from(
+                json!({
+                    "issued_at": 1000,
+                    "connection": {
+                        "id": "disc_postgres",
+                        "kind": "postgres",
+                        "instance": { "host": "10.0.0.5", "port": 5432 },
+                        "credentials": { "username": "u", "password": "pw" }
+                    }
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(start_disc).await.unwrap().status(),
+            StatusCode::ACCEPTED
+        );
+        let disc_secret = cred_dir.join(format!("t001/discovery-{discovery_id}.secret"));
+        assert!(disc_secret.exists());
+
+        let poll_disc = Request::builder()
+            .method(Method::GET)
+            .uri(format!("/api/v1/namespaces/t001/discovery/{discovery_id}"))
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            app.oneshot(poll_disc).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert!(!disc_secret.exists());
 
         let _ = fs::remove_dir_all(cred_dir);
     }
