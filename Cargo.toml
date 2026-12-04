@@ -13,7 +13,7 @@ repository = "https://github.com/muidea/magicDataHub"
 [workspace.dependencies]
 modorch = { version = "=0.0.4", git = "https://github.com/muidea/modorch-rs", rev = "972f10c47086325d27373c54c808192ca61a5e45" }
 modorch-mqtt = { version = "=0.1.1", git = "https://github.com/muidea/modorch-mqtt", rev = "0f563c062541493fc20ed5e60ee419b46893b7f5", features = ["toml", "mqtt5", "websocket"] }
-modorch-fedengine = { version = "=0.1.1", git = "https://github.com/muidea/modorch-fedengine", rev = "2ebfd9aa083b0f34a4c3795b4c890d0fc5c160e8" }
+modorch-fedengine = { version = "=0.1.1", git = "https://github.com/muidea/modorch-fedengine", rev = "76cb797a988639e5435c1820d52bacab4dfe7317" }
 datahub-config = { path = "crates/datahub-config", version = "=0.2.1" }
 datahub-app = { path = "crates/datahub-app", version = "=0.2.1" }
 datahub-web = { path = "crates/datahub-web", version = "=0.2.1" }
