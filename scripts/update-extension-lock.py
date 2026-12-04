@@ -78,6 +78,16 @@ def inspect_release(url: str) -> tuple[str, dict[str, str]]:
     return hashlib.sha256(data).hexdigest(), footer
 
 
+def verify_extension_version(footer: dict[str, str], tag: str) -> str:
+    """Require footer extension_version to match the pinned release tag."""
+    ext_ver = footer['extension_version']
+    if ext_ver != tag:
+        raise SystemExit(
+            f'DuckDB extension footer extension_version {ext_ver!r} does not match release tag {tag!r}'
+        )
+    return ext_ver
+
+
 def compute_sha256_from_release(url: str) -> str:
     sha256, _ = inspect_release(url)
     return sha256
@@ -123,7 +133,7 @@ def main() -> None:
         version = args.version or args.tag
     else:
         sha256, footer = inspect_release(release_url)
-        version = args.version or footer['extension_version']
+        version = args.version or verify_extension_version(footer, args.tag)
 
     before = dict(entry)
     entry['sha256'] = sha256

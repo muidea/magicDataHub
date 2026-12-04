@@ -182,6 +182,14 @@ class ExtensionReleaseTests(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     UPDATE_LOCK.parse_duckdb_extension_footer(bad_payload)
 
+        self.assertEqual(
+            UPDATE_LOCK.verify_extension_version(parsed, 'v2.0.0-919558cd4a'),
+            'v2.0.0-919558cd4a',
+        )
+        mismatched = UPDATE_LOCK.parse_duckdb_extension_footer(build_footer(ext_ver=b'96e8eb295e'))
+        with self.assertRaises(SystemExit):
+            UPDATE_LOCK.verify_extension_version(mismatched, 'v2.0.0-96e8eb295e')
+
 
 class VendorDriverStagingTests(unittest.TestCase):
     def _build_tar(self, tar_path: Path, entries: list[tuple[str, str, bytes | str, int]]) -> None:
