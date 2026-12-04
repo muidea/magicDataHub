@@ -25,9 +25,9 @@
       "repo": "muidea/oracle_scanner",
       "branch": "2.0.0",
       "path": "v2.0.0/linux_amd64/oracle_scanner.duckdb_extension",
-      "sha256": "cbf520dd1dcac0b0d13519f846fbbf7aa0ab3270a11ca1f996d90ea7ffa7f405",
-      "version": "v2.0.0-70ca8c2d5c",
-      "release_url": "https://github.com/muidea/oracle_scanner/releases/download/v2.0.0-70ca8c2d5c/oracle_scanner-v2.0.0-linux_amd64.duckdb_extension.gz"
+      "sha256": "3aaedaa9050cc8e7a408285896790ac19d4b569442230cfccc0dd06194257c27",
+      "version": "v2.0.0-aa9d69e0bb",
+      "release_url": "https://github.com/muidea/oracle_scanner/releases/download/v2.0.0-aa9d69e0bb/oracle_scanner-v2.0.0-linux_amd64.duckdb_extension.gz"
     },
     "sqlserver": {
       "repo": "muidea/sqlserver_scanner",
