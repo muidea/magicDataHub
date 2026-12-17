@@ -49,9 +49,9 @@
       "repo": "muidea/pg_adapter",
       "branch": "2.0.0",
       "path": "v2.0.0/linux_amd64/pg_adapter.duckdb_extension",
-      "sha256": "ac4e529dcd4b7467770bfc7aa7c19651480dc4f0b0a51f75cdab43eba37407dc",
-      "version": "v2.0.0-840c2ff0ef",
-      "release_url": "https://github.com/muidea/pg_adapter/releases/download/v2.0.0-840c2ff0ef/pg_adapter-v2.0.0-linux_amd64.duckdb_extension.gz"
+      "sha256": "f88a03b9dcafd03ae96b78e25343a9d1ee27e0d0ccc5c2f983eb2a66cec97a06",
+      "version": "v2.0.0-cdfa1ec2e2",
+      "release_url": "https://github.com/muidea/pg_adapter/releases/download/v2.0.0-cdfa1ec2e2/pg_adapter-v2.0.0-linux_amd64.duckdb_extension.gz"
     }
   }
 }

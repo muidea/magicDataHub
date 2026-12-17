@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build layered service images (with postgres/mysql built in) and on-demand OCI plugin images; never push."""
+"""Build layered service images (with postgres/mysql/pg_adapter built in) and on-demand OCI plugin images; never push."""
 import argparse
 from datetime import datetime, timezone
 import hashlib

@@ -41,6 +41,10 @@ def inspect_image(image, directory, service):
         else:
             pinned = json.loads((ROOT / 'docker/runtime.lock.json').read_text())
             assert provenance['native_files']['lib/libduckdb.so'] == pinned['libduckdb_sha256']
+            ext_sources = json.loads((ROOT / 'scripts/acceptance/sources.json').read_text())['extensions']
+            assert 'pg_adapter' in provenance['builtin_extensions']
+            pg_adapter_entry = ext_sources['pg_adapter']
+            assert provenance['native_files']['extensions/' + pg_adapter_entry['path']] == pg_adapter_entry['sha256']
         return provenance
     finally:
         run(['docker', 'rm', name])
@@ -129,6 +133,11 @@ def main():
                         else:
                             with (federation.MQTTLoad(listeners['mqtt']) if service == 'datahub-server' else federation.NoMQTT()) as load:
                                 federation.protocol(listeners['pgwire'])
+                                with federation.Client(listeners['pgwire']) as pg:
+                                    assert pg.query("SELECT octet_length('中文'::varchar)") == [['6']]
+                                    assert pg.query("SELECT round(-2.5::numeric(10,1))") == [['-3']]
+                                    div_rows = pg.query("SELECT 1::decimal(10,2)/3::decimal(10,2)")
+                                    assert len(div_rows) == 1 and len(div_rows[0]) == 1 and div_rows[0][0].startswith('0.3333333333'), div_rows
                                 receipt = federation.management(listeners['management'])
                                 federation.crud(listeners, sources, load)
                                 federation.source_cas(listeners['management'])

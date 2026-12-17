@@ -643,6 +643,7 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
         self.assertEqual(master_out['push'], 'true')
         self.assertEqual(master_out['push_ghcr'], 'true')
         self.assertEqual(master_out['push_dockerhub'], 'true')
+        self.assertIn('pg_adapter', master_out['ext_keys'].split(','))
 
         tag_out = run_plan({
             'EVENT_NAME': 'push',
@@ -655,6 +656,7 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
         self.assertEqual(tag_out['push'], 'true')
         self.assertEqual(tag_out['push_ghcr'], 'true')
         self.assertEqual(tag_out['push_dockerhub'], 'true')
+        self.assertIn('pg_adapter', tag_out['ext_keys'].split(','))
 
         rc_out = run_plan({
             'EVENT_NAME': 'push',

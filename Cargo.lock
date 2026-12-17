@@ -1503,7 +1503,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine"
 version = "0.1.1"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897#cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=698f42c1f47c32e3088dc5ec9463e20d8a306413#698f42c1f47c32e3088dc5ec9463e20d8a306413"
 dependencies = [
  "axum",
  "modorch",
@@ -1526,7 +1526,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-catalog"
 version = "0.1.1"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897#cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=698f42c1f47c32e3088dc5ec9463e20d8a306413#698f42c1f47c32e3088dc5ec9463e20d8a306413"
 dependencies = [
  "modorch",
  "modorch-fedengine-contract",
@@ -1539,7 +1539,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-contract"
 version = "0.1.1"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897#cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=698f42c1f47c32e3088dc5ec9463e20d8a306413#698f42c1f47c32e3088dc5ec9463e20d8a306413"
 dependencies = [
  "async-trait",
  "modorch-fedengine-core",
@@ -1551,7 +1551,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-core"
 version = "0.1.1"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897#cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=698f42c1f47c32e3088dc5ec9463e20d8a306413#698f42c1f47c32e3088dc5ec9463e20d8a306413"
 dependencies = [
  "chrono",
  "serde",
@@ -1563,7 +1563,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-datasource"
 version = "0.1.1"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897#cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=698f42c1f47c32e3088dc5ec9463e20d8a306413#698f42c1f47c32e3088dc5ec9463e20d8a306413"
 dependencies = [
  "modorch",
  "modorch-fedengine-contract",
@@ -1574,7 +1574,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-ddl"
 version = "0.1.1"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897#cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=698f42c1f47c32e3088dc5ec9463e20d8a306413#698f42c1f47c32e3088dc5ec9463e20d8a306413"
 dependencies = [
  "modorch-fedengine-contract",
  "modorch-fedengine-core",
@@ -1585,7 +1585,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-duckdb"
 version = "0.1.1"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897#cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=698f42c1f47c32e3088dc5ec9463e20d8a306413#698f42c1f47c32e3088dc5ec9463e20d8a306413"
 dependencies = [
  "chrono",
  "duckdb",
@@ -1608,7 +1608,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-management"
 version = "0.1.1"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897#cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=698f42c1f47c32e3088dc5ec9463e20d8a306413#698f42c1f47c32e3088dc5ec9463e20d8a306413"
 dependencies = [
  "axum",
  "chrono",
@@ -1634,7 +1634,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-pg-compat"
 version = "0.1.1"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897#cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=698f42c1f47c32e3088dc5ec9463e20d8a306413#698f42c1f47c32e3088dc5ec9463e20d8a306413"
 dependencies = [
  "bytes",
  "chrono",
@@ -1651,7 +1651,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-pgwire"
 version = "0.1.1"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897#cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=698f42c1f47c32e3088dc5ec9463e20d8a306413#698f42c1f47c32e3088dc5ec9463e20d8a306413"
 dependencies = [
  "bytes",
  "futures",
@@ -1673,7 +1673,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-policy"
 version = "0.1.1"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897#cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=698f42c1f47c32e3088dc5ec9463e20d8a306413#698f42c1f47c32e3088dc5ec9463e20d8a306413"
 dependencies = [
  "modorch",
  "modorch-fedengine-contract",
@@ -1685,7 +1685,7 @@ dependencies = [
 [[package]]
 name = "modorch-fedengine-query"
 version = "0.1.1"
-source = "git+https://github.com/muidea/modorch-fedengine?rev=cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897#cf76bdbdbdaf1402d3b8e22170e28ec7d7ba5897"
+source = "git+https://github.com/muidea/modorch-fedengine?rev=698f42c1f47c32e3088dc5ec9463e20d8a306413#698f42c1f47c32e3088dc5ec9463e20d8a306413"
 dependencies = [
  "modorch",
  "modorch-fedengine-catalog",

@@ -367,7 +367,7 @@ def main():
     )
     parser.add_argument(
         '--only',
-        help='Optional comma-separated extension subset (e.g. postgres,mysql or oracle)',
+        help='Optional comma-separated extension subset (e.g. postgres,mysql,pg_adapter or oracle)',
     )
     args = parser.parse_args()
     selected = parse_selected_keys(args.only)
