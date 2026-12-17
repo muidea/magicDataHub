@@ -25,7 +25,7 @@ SERVICES = {
     'fedengine-server': 'fedengine-container.toml',
     'datahub-server': 'combined-container.toml',
 }
-BUILTIN_EXTENSION_KEYS = ('postgres', 'mysql')
+BUILTIN_EXTENSION_KEYS = ('postgres', 'mysql', 'pg_adapter')
 
 _STAGE_SPEC = importlib.util.spec_from_file_location('stage_vendor_drivers', ROOT / 'scripts/stage-vendor-drivers.py')
 _STAGE = importlib.util.module_from_spec(_STAGE_SPEC)

@@ -21,6 +21,8 @@ _PREP_SPEC.loader.exec_module(_PREP)
 
 
 def logical_scanner_filename(ext_key: str) -> str:
+    if ext_key == 'pg_adapter':
+        return 'pg_adapter.duckdb_extension'
     return f'{ext_key}_scanner.duckdb_extension'
 
 
@@ -122,7 +124,8 @@ def main() -> None:
     if not repo:
         raise SystemExit(f'Missing repo field for {args.ext} in {SOURCES_PATH}')
     duckdb_version = sources['duckdb_version']
-    asset_name = f'{args.ext}_scanner-{duckdb_version}-linux_amd64.duckdb_extension.gz'
+    ext_filename_stem = 'pg_adapter' if args.ext == 'pg_adapter' else f'{args.ext}_scanner'
+    asset_name = f'{ext_filename_stem}-{duckdb_version}-linux_amd64.duckdb_extension.gz'
     release_url = args.url or f'https://github.com/{repo}/releases/download/{args.tag}/{asset_name}'
     release_url = _PREP.validate_release_url(release_url)
 

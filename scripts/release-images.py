@@ -108,7 +108,7 @@ def parse_plugins(raw_arg: str) -> list[str]:
 def needed_extensions(target: str, selected_plugins: list[str]) -> list[str]:
     keys = []
     if target in ('all', 'core-only'):
-        keys.extend(['postgres', 'mysql'])
+        keys.extend(['postgres', 'mysql', 'pg_adapter'])
     if target in ('all', 'plugins-only'):
         for plugin in selected_plugins:
             ext = PLUGIN_EXT_KEY[plugin]

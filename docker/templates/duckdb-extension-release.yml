@@ -1,5 +1,5 @@
 # Template GitHub Actions workflow for each custom DuckDB v2.0.0 extension repository
-# (duckdb-postgres, duckdb-mysql, oracle_scanner, sqlserver_scanner, odbc_catalog_scanner)
+# (duckdb-postgres, duckdb-mysql, oracle_scanner, sqlserver_scanner, odbc_catalog_scanner, pg_adapter)
 # on branch `2.0.0`.
 #
 # Copy into `<extension-repo>/.github/workflows/release-extension.yml`, commit to `2.0.0`,
@@ -92,6 +92,14 @@ jobs:
                   'extra_cmake_flags': '-DBUILD_SHELL=0 -DBUILD_UNITTESTS=0',
                   'required_symbol': 'RegisterDb2GuardedCRUD',
                   'require_libodbc': 'true',
+              },
+              'pg_adapter': {
+                  'use_vcpkg': 'false',
+                  'vcpkg_commit': '',
+                  'vcpkg_triplet': '',
+                  'extra_cmake_flags': '-DBUILD_SHELL=0 -DBUILD_UNITTESTS=0',
+                  'required_symbol': 'pg_adapter_duckdb_cpp_init',
+                  'require_libodbc': 'false',
               },
           }
 

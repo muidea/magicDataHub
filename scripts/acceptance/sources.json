@@ -44,6 +44,14 @@
       "sha256": "2def35322c72bab1883a2f28c09469070982823c9800abd0bbb852857c960ac2",
       "version": "v2.0.0-50cf042f79",
       "release_url": "https://github.com/muidea/odbc_catalog_scanner/releases/download/v2.0.0-50cf042f79/odbc_catalog_scanner-v2.0.0-linux_amd64.duckdb_extension.gz"
+    },
+    "pg_adapter": {
+      "repo": "muidea/pg_adapter",
+      "branch": "2.0.0",
+      "path": "v2.0.0/linux_amd64/pg_adapter.duckdb_extension",
+      "sha256": "ac4e529dcd4b7467770bfc7aa7c19651480dc4f0b0a51f75cdab43eba37407dc",
+      "version": "v2.0.0-840c2ff0ef",
+      "release_url": "https://github.com/muidea/pg_adapter/releases/download/v2.0.0-840c2ff0ef/pg_adapter-v2.0.0-linux_amd64.duckdb_extension.gz"
     }
   }
 }

@@ -185,7 +185,7 @@ jobs:
 
           ext_keys = []
           if target in ('all', 'core-only'):
-              ext_keys.extend(['postgres', 'mysql'])
+              ext_keys.extend(['postgres', 'mysql', 'pg_adapter'])
           if target in ('all', 'plugins-only'):
               for p in selected_plugins:
                   ext = PLUGIN_TO_EXT[p]

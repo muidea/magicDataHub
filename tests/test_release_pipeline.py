@@ -275,7 +275,7 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
 
     def test_sources_json_has_all_pinned_extension_metadata(self):
         sources = json.loads((ROOT / 'scripts/acceptance/sources.json').read_text(encoding='utf-8'))
-        expected_keys = {'postgres', 'mysql', 'oracle', 'sqlserver', 'odbc_catalog'}
+        expected_keys = {'postgres', 'mysql', 'oracle', 'sqlserver', 'odbc_catalog', 'pg_adapter'}
         self.assertEqual(set(sources['extensions'].keys()), expected_keys)
         for key, entry in sources['extensions'].items():
             self.assertTrue(entry['repo'].startswith('muidea/'), key)
@@ -725,6 +725,22 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
                 'INPUT_REGISTRY': 'dockerhub',
             },
             expect_fail=True,
+        )
+
+    def test_pg_adapter_builtin_extension_and_lock_naming(self):
+        self.assertEqual(UPDATE_LOCK.logical_scanner_filename('pg_adapter'), 'pg_adapter.duckdb_extension')
+        self.assertEqual(
+            UPDATE_LOCK.logical_scanner_filename('postgres'),
+            'postgres_scanner.duckdb_extension',
+        )
+        self.assertIn('pg_adapter', BUILD_IMAGES.BUILTIN_EXTENSION_KEYS)
+        release_images = load_module('release_images_pg_adapter', 'scripts/release-images.py')
+        self.assertIn('pg_adapter', release_images.needed_extensions('core-only', []))
+        self.assertIn('pg_adapter', release_images.needed_extensions('all', ['oracle']))
+        sources = json.loads((ROOT / 'scripts/acceptance/sources.json').read_text(encoding='utf-8'))
+        self.assertEqual(
+            sources['extensions']['pg_adapter']['path'],
+            'v2.0.0/linux_amd64/pg_adapter.duckdb_extension',
         )
 
 
