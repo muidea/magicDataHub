@@ -38,7 +38,7 @@ queue_capacity = 16
 max_concurrent_operations = 2
 metadata_memory_budget_mb = 512
 metadata_operation_memory_mb = 256
-drain_timeout_ms = 30000
+drain_timeout_ms = 60000
 request_timeout_ms = 10000
 
 [ddl]
@@ -47,4 +47,4 @@ allow_drop_schema = false
 source_lock_timeout_ms = 30000
 
 [shutdown]
-grace_period_secs = 30
+grace_period_secs = 60

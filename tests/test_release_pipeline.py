@@ -395,6 +395,14 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
         ):
             self.assertIn(label, build_script)
         self.assertNotIn('io.platform.runtime-provider=dataIntegration', build_script)
+        self.assertEqual(
+            RELEASE_IMAGES.PLATFORM_IMAGE_LABELS,
+            {
+                'io.platform.application': 'magicDataHub',
+                'io.platform.role': 'service',
+            },
+        )
+        self.assertNotIn('io.platform.runtime-provider', RELEASE_IMAGES.PLATFORM_IMAGE_LABELS)
 
         runtime_core = (ROOT / 'docker/runtime-core.Dockerfile').read_text(encoding='utf-8')
         self.assertIn('USER 65532:65532', runtime_core)

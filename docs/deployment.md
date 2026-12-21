@@ -106,6 +106,6 @@ FailFast 运行故障返回非零；外部进程管理器可在进程实际退�
 
 通过 `magicPlatform`（`magicPanel` / `magicInstaller`）在线安装 `magicDataHub` 时：
 
-- **镜像产物**：使用 `--service datahub-server --platform-tag docker.io/muidea/magicdatahub:master` 构建并标记集成镜像，携带平台资产 Label（`io.platform.application=magicDataHub`、`io.platform.role=service`、`io.platform.runtime-provider=dataIntegration`）；若宿主机 Git 将 HTTPS 重写为 SSH，可执行 Cargo 前设置 `CARGO_NET_GIT_FETCH_WITH_CLI=true`。
+- **镜像产物**：使用 `--service datahub-server --platform-tag docker.io/muidea/magicdatahub:master` 构建并标记可移植单例原生应用包镜像，携带平台资产 Label（`io.platform.application=magicDataHub`、`io.platform.role=service`）；若宿主机 Git 将 HTTPS 重写为 SSH，可执行 Cargo 前设置 `CARGO_NET_GIT_FETCH_WITH_CLI=true`。
 - **层权限与多非 root UID 兼容**：镜像默认 OCI `USER 65532:65532`，同时 [runtime-core.Dockerfile](~/codespace/magicDataHub/docker/runtime-core.Dockerfile) 与 [build-images.py](~/codespace/magicDataHub/scripts/build-images.py) 显式规范 `/opt/magicdatahub` 的目录/可执行与配置权限为 `0755`/`0644`。因此当平台底座在无 `CAP_CHOWN` 环境下以部署操作者 `UID:GID` 运行容器、`--read-only` 根文件系统与 `--cap-drop ALL` 时，容器仍可正常读取二进制/动态库/扩展/配置，并读写自身私有的 `/opt/magicdatahub/var` 与 `/var/app/secret` 挂载。
 - **可选端口与 TLS**：集成模式下容器默认仅在平台内部网络提供服务，`pgwire-host-port`、`mqtt-host-port` 与 `pgwire-tls-enabled` 默认关闭，仅在安装参数显式声明后由控制面发布或启用。

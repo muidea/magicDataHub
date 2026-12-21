@@ -146,6 +146,8 @@ if nr.get("runtimeProvider") is not None:
 comp = (nr.get("components") or [None])[0]
 if not comp or comp.get("key") != "datahub" or comp.get("readOnly") is not True or comp.get("mountRuntimeConfig") is not False:
     fail("datahub component hardening invalid")
+if comp.get("stopGracePeriodSeconds") != 60:
+    fail(f"datahub component stopGracePeriodSeconds must be 60, got {comp.get('stopGracePeriodSeconds')!r}")
 ports = {p["key"]: p for p in comp.get("ports") or []}
 if ports["pgwire"].get("hostPortParameterRef") != "pgwire-host-port" or ports["mqtt"].get("hostPortParameterRef") != "mqtt-host-port":
     fail("tcp ports must bind optional hostPortParameterRef")

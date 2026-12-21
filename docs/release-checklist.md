@@ -11,7 +11,7 @@
   - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
   - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
   - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `2ebfd9aa083b0f34a4c3795b4c890d0fc5c160e8`（`v0.1.1`）
-- **平台集成镜像别名**：推送 `master` 分支或发布 `v*` 标签时，流水线会自动通过 `--platform-repo docker.io/${DOCKER_USERNAME}/magicdatahub` 将已验证的 `datahub-server`（携带 `io.platform.application=magicDataHub`、`io.platform.role=service`、`io.platform.runtime-provider=dataIntegration` 标签）同步发布为 `docker.io/muidea/magicdatahub:<tag>`；本地开发亦可通过 `scripts/build-images.py --service datahub-server --platform-tag docker.io/muidea/magicdatahub:<tag>` 生成供 `magicPlatform` 使用的原生运行提供方镜像。
+- **平台集成镜像别名**：推送 `master` 分支或发布 `v*` 标签时，流水线会自动通过 `--platform-repo docker.io/${DOCKER_USERNAME}/magicdatahub` 将已验证的 `datahub-server`（携带 `io.platform.application=magicDataHub`、`io.platform.role=service` 标签）同步发布为 `docker.io/muidea/magicdatahub:<tag>`；本地开发亦可通过 `scripts/build-images.py --service datahub-server --platform-tag docker.io/muidea/magicdatahub:<tag>` 生成供 `magicPlatform` 使用的可移植单例原生应用包镜像。
 - **定制 DuckDB v2.0.0 扩展**：沿用下方 `v0.2.0` 锁定版本（无变更）。
 
 ### `v0.2.0` 锁定基线（9-DB DDL/DML 补齐与跨库时间/会话时区统一）

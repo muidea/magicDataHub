@@ -4,7 +4,7 @@ mode = "integrated"
 name = "magicdatahub-integrated"
 
 [runtime]
-shutdown_timeout_ms = 30000
+shutdown_timeout_ms = 60000
 
 [mqtt]
 config_file = "mqtt.toml"

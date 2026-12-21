@@ -65,7 +65,7 @@
       ],
       "user": "65532:65532",
       "restart": "unless-stopped",
-      "stopGracePeriodSeconds": 30,
+      "stopGracePeriodSeconds": 60,
       "readOnly": true,
       "tmpfs": [
         "/tmp:rw,noexec,nosuid,size=64m"

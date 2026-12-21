@@ -22,7 +22,6 @@ PLATFORM_REPO_RE = re.compile(r'^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._
 PLATFORM_IMAGE_LABELS = {
     'io.platform.application': 'magicDataHub',
     'io.platform.role': 'service',
-    'io.platform.runtime-provider': 'dataIntegration',
 }
 
 
