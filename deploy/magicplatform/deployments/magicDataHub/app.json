@@ -14,7 +14,7 @@
       "icon": "assets/icon.png",
       "catalog": "data",
       "description": "Multi-tenant federated SQL engine and MQTT broker",
-      "storageRequired": true
+      "storageRequired": false
     },
     "listeners": [
       {
