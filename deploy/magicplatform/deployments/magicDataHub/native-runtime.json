@@ -109,7 +109,7 @@
       "image": {
         "apiVersion": "magic.image/v1",
         "reference": "docker.io/muidea/magicdatahub",
-        "tag": "v0.3.0",
+        "tag": "v0.3.1",
         "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
       },
       "command": [

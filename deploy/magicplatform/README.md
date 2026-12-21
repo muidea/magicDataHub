@@ -7,14 +7,15 @@ This directory defines the portable `magic.deployment-package/v1` `.zip` assets 
 - Zero `runtimeProvider` coupling and zero `runtimeReceipt` derived secrets
 - Bidirectional CAS workload identity (`service-magicgateway` contract `magic.gateway/v1`, operation `mqtt-auth.execute`)
 - Optional host TCP exposure via `pgwire-host-port` and `mqtt-host-port` (empty = internal-only)
-- Optional paired PGWire TLS secrets (`secret-pgwire-tls-cert`, `secret-pgwire-tls-key`)
+- Optional paired PGWire TLS secrets (`secret-pgwire-tls-cert`, `secret-pgwire-tls-key`, grouped as `pgwire-tls` with `pem-cert`/`pem-key` format validation and write-only encrypted staging)
+- Declarative install DSL (`valueFrom`/`defaultFrom` platform context injection, `install.sections`, and `allOrNone` / `tlsKeyPairMatch` / `uniqueValues` constraints)
 
 ## Package & Verify
 
 ```bash
 # Build portable magicPlatform zip only (defaults VERSION from Cargo.toml)
 OUT_DIR=/tmp/mdh-bundle bash scripts/package-magicplatform-bundle.sh
-bash scripts/verify-magicplatform-bundle.sh /tmp/mdh-bundle/magicDataHub-0.3.0-magicplatform-bundle.zip
+bash scripts/verify-magicplatform-bundle.sh /tmp/mdh-bundle/magicDataHub-0.3.1-magicplatform-bundle.zip
 
 # Build full release bundle assets (zip, .zip.sha256, authorization-catalog, SHA256SUMS.txt)
 OUT_DIR=dist bash scripts/package-release.sh

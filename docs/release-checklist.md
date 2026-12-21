@@ -4,9 +4,18 @@
 
 ## 1. 线上发行基线档案
 
-### 当前 `master` / `v0.3.0` 锁定基线（路线 B 可移植单例原生包 + Actions `.zip` 发布）
+### 当前 `master` / `v0.3.1` 锁定基线（声明式安装 DSL + 统一向导适配 + 顶层校验入口）
 
-- **Workspace 版本**：`0.3.0`（[Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L6)）
+- **Workspace 版本**：`0.3.1`（[Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L6)）
+- **固定上游 Git revision**（见 [Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L13-L16)）：
+  - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
+  - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
+  - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `698f42c1f47c32e3088dc5ec9463e20d8a306413`（`v0.1.1`）
+- **主要交付内容**：原生包 `native-runtime.json` 补齐 `valueFrom`/`defaultFrom` 平台上下文注入、`pgwire-tls` 证书对分组与 `pem-cert`/`pem-key` 校验、`install.sections` 分组布局及 `allOrNone`/`tlsKeyPairMatch`/`uniqueValues` 约束；补齐顶层 `Makefile` 与 `crates/datahub-web/web` 零内联 CSP/语法测试（替换 `form.onsubmit`），同步刷新 `magicDataHub-0.3.1-magicplatform-bundle.zip`。
+
+### 已发布的 `v0.3.0` 基线（路线 B 可移植单例原生包 + Actions `.zip` 发布）
+
+- **Workspace 版本**：`0.3.0`
 - **固定上游 Git revision**（见 [Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L13-L16)）：
   - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
   - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
