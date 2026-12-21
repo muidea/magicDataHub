@@ -9,27 +9,34 @@
   "parameters": {
     "default-namespace": {
       "type": "string",
+      "label": "平台默认空间",
       "required": true,
       "default": "panel",
+      "valueFrom": "platformContext.defaultNamespace",
       "pattern": "^[a-z0-9_-]{1,64}$",
       "description": "Platform default namespace owning shared management authorities."
     },
     "oauth-issuer": {
       "type": "string",
+      "label": "OAuth 签发地址",
       "required": true,
       "default": "https://panel.local.vpc",
+      "defaultFrom": "platformContext.oauthIssuer",
       "pattern": "^https://[^\\s/]+$",
       "description": "Default namespace CAS public OAuth issuer origin (e.g. https://panel.local.vpc)."
     },
     "cas-service-endpoint": {
       "type": "string",
+      "label": "内部 CAS 服务地址",
       "required": true,
       "default": "http://magiccas:8080",
+      "valueFrom": "platformContext.casServiceEndpoint",
       "pattern": "^https?://[^\\s/]+$",
       "description": "Internal CAS service base URL used for JWKS and OAuth2 token exchange."
     },
     "namespace-scope": {
       "type": "string",
+      "label": "服务租户空间范围",
       "required": false,
       "default": "*",
       "pattern": "^(\\*|[a-zA-Z0-9][a-zA-Z0-9_-]*(,[a-zA-Z0-9][a-zA-Z0-9_-]*)*)$",
@@ -37,6 +44,7 @@
     },
     "pgwire-host-port": {
       "type": "string",
+      "label": "PGWire 宿主机端口",
       "required": false,
       "default": "",
       "pattern": "^(|[1-9][0-9]{3,4})$",
@@ -44,11 +52,56 @@
     },
     "mqtt-host-port": {
       "type": "string",
+      "label": "MQTT 宿主机端口",
       "required": false,
       "default": "",
       "pattern": "^(|[1-9][0-9]{3,4})$",
       "description": "Optional host TCP port exposing MQTT broker (1024..65535). Leave empty for internal-only access."
     }
+  },
+  "install": {
+    "sections": [
+      {
+        "id": "platform",
+        "title": "平台接入与租户范围",
+        "fields": [
+          "default-namespace",
+          "oauth-issuer",
+          "cas-service-endpoint",
+          "namespace-scope"
+        ]
+      },
+      {
+        "id": "ports",
+        "title": "宿主机 TCP 端口暴露（可选）",
+        "fields": [
+          "mqtt-host-port",
+          "pgwire-host-port"
+        ]
+      }
+    ],
+    "constraints": [
+      {
+        "rule": "allOrNone",
+        "group": "pgwire-tls",
+        "targets": [
+          "secret-pgwire-tls-cert",
+          "secret-pgwire-tls-key"
+        ]
+      },
+      {
+        "rule": "tlsKeyPairMatch",
+        "cert": "secret-pgwire-tls-cert",
+        "key": "secret-pgwire-tls-key"
+      },
+      {
+        "rule": "uniqueValues",
+        "targets": [
+          "mqtt-host-port",
+          "pgwire-host-port"
+        ]
+      }
+    ]
   },
   "components": [
     {
@@ -190,17 +243,35 @@
     },
     "secret-pgwire-tls-cert": {
       "kind": "secret",
+      "format": "pem-cert",
+      "accept": ".pem,.crt,.cer",
+      "inputModes": [
+        "upload",
+        "paste"
+      ],
+      "group": "pgwire-tls",
+      "groupTitle": "PGWire TLS 证书对（可选）",
       "consumers": [
         "datahub"
       ],
-      "required": false
+      "required": false,
+      "description": "PGWire 服务器 X.509 PEM 证书，需与私钥成对提供"
     },
     "secret-pgwire-tls-key": {
       "kind": "secret",
+      "format": "pem-key",
+      "accept": ".pem,.key",
+      "inputModes": [
+        "upload",
+        "paste"
+      ],
+      "group": "pgwire-tls",
+      "groupTitle": "PGWire TLS 证书对（可选）",
       "consumers": [
         "datahub"
       ],
-      "required": false
+      "required": false,
+      "description": "PGWire 服务器 PEM 私钥，需与证书成对提供"
     }
   },
   "ingressTargets": [

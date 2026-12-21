@@ -185,7 +185,7 @@ check_cfg(rt.get("configuration") or {}, top=True)
 
 nr = decode_strict(
     files["deployment/native-runtime.json"],
-    {"apiVersion", "singleton", "installationScope", "applicationRef", "parameters", "components", "volumes", "dependencies", "ingressTargets", "identityBindings"},
+    {"apiVersion", "singleton", "installationScope", "applicationRef", "parameters", "install", "components", "volumes", "dependencies", "ingressTargets", "identityBindings"},
     "deployment/native-runtime.json",
 )
 if nr.get("apiVersion") != "magic.native-runtime/v1" or nr.get("applicationRef") != app_ref:
@@ -225,9 +225,26 @@ deps = nr.get("dependencies") or {}
 gw = deps.get("service-magicgateway") or {}
 if gw.get("contract") != "magic.gateway/v1" or gw.get("operations") != ["mqtt-auth.execute"] or gw.get("required") is not True:
     fail("service-magicgateway dependency invalid")
-for sk in ("secret-pgwire-tls-cert", "secret-pgwire-tls-key"):
-    if (deps.get(sk) or {}).get("required") is not False:
-        fail(f"{sk} must be optional secret")
+for sk, expected_fmt in (
+    ("secret-pgwire-tls-cert", "pem-cert"),
+    ("secret-pgwire-tls-key", "pem-key"),
+):
+    sdecl = deps.get(sk) or {}
+    if (
+        sdecl.get("required") is not False
+        or sdecl.get("group") != "pgwire-tls"
+        or sdecl.get("format") != expected_fmt
+        or sdecl.get("inputModes") != ["upload", "paste"]
+    ):
+        fail(f"{sk} DSL metadata invalid: {sdecl!r}")
+install_meta = nr.get("install") or {}
+constraint_rules = {c.get("rule") for c in (install_meta.get("constraints") or []) if isinstance(c, dict)}
+if not {"allOrNone", "tlsKeyPairMatch", "uniqueValues"}.issubset(constraint_rules):
+    fail(f"native-runtime.json install.constraints missing required rules: {sorted(constraint_rules)}")
+for sec in install_meta.get("sections") or []:
+    for field in sec.get("fields") or []:
+        if field not in params:
+            fail(f"install.sections references unknown parameter {field!r}")
 ing_targets = nr.get("ingressTargets") or []
 if ing_targets != [
     {"listenerKey": "http", "componentRef": "datahub", "portRef": "http"},
