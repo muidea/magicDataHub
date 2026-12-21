@@ -392,9 +392,9 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
         for label in (
             'io.platform.application=magicDataHub',
             'io.platform.role=service',
-            'io.platform.runtime-provider=dataIntegration',
         ):
             self.assertIn(label, build_script)
+        self.assertNotIn('io.platform.runtime-provider=dataIntegration', build_script)
 
         runtime_core = (ROOT / 'docker/runtime-core.Dockerfile').read_text(encoding='utf-8')
         self.assertIn('USER 65532:65532', runtime_core)

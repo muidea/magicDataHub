@@ -1,4 +1,4 @@
-//! Platform integrated-mode identity, scope and secret file validation.
+//! Platform integrated-mode environment-driven configuration and validation.
 #![forbid(unsafe_code)]
 use crate::{Error, Result, resolve};
 use serde::{Deserialize, Serialize};
@@ -10,13 +10,15 @@ use std::{
     sync::Arc,
 };
 
-pub const STARTUP_API_VERSION: &str = "magic.runtime-instance/v1";
-pub const CREDENTIAL_API_VERSION: &str = "magic.runtime-instance-credential/v1";
 pub const EXECUTION_READ_SCOPE: &str = "magicrunner.operations.runtime-execution.read";
-pub const MAX_STARTUP_BYTES: usize = 128 * 1024;
+pub const MQTT_AUTH_EXECUTE_SCOPE: &str = "magicrunner.operations.mqtt-auth.execute";
+pub const GATEWAY_BRIDGE_SCOPE: &str = "magicdatahub.bridge.gateway.connect";
+pub const DEFAULT_RESOURCE_AUDIENCE: &str = "api://magicdatahub";
+pub const DEFAULT_GATEWAY_AUDIENCE: &str = "api://magicrunner";
 pub const MAX_SECRET_BYTES: usize = 16 * 1024;
+pub const MAX_TLS_FILE_BYTES: usize = 256 * 1024;
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     #[default]
@@ -27,23 +29,128 @@ pub enum Mode {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PlatformConfig {
-    pub runtime_instance_file: Option<PathBuf>,
-    pub control_secret_file: Option<PathBuf>,
-    pub credential_file: Option<PathBuf>,
+    pub default_namespace: Option<String>,
+    pub oauth_issuer: Option<String>,
+    pub cas_service_endpoint: Option<String>,
+    pub cas_jwks_url: Option<String>,
+    pub cas_token_url: Option<String>,
+    pub resource_audience: Option<String>,
+    pub gateway_audience: Option<String>,
+    pub gateway_endpoint: Option<String>,
     pub mqtt_auth_endpoint: Option<String>,
-    pub mqtt_gateway_secret_file: Option<PathBuf>,
+    pub workload_auth_secret_dir: Option<PathBuf>,
+    pub pgwire_tls_cert_file: Option<PathBuf>,
+    pub pgwire_tls_key_file: Option<PathBuf>,
+    pub pgwire_host_port: Option<u16>,
+    pub mqtt_host_port: Option<u16>,
     pub mqtt_state_file: Option<PathBuf>,
-    pub super_console_enabled: bool,
+    pub sql_templates_file: Option<PathBuf>,
+    pub namespace_scope: Option<String>,
 }
 
 impl PlatformConfig {
+    pub fn has_any_setting(&self) -> bool {
+        self.default_namespace.is_some()
+            || self.oauth_issuer.is_some()
+            || self.cas_service_endpoint.is_some()
+            || self.cas_jwks_url.is_some()
+            || self.cas_token_url.is_some()
+            || self.resource_audience.is_some()
+            || self.gateway_audience.is_some()
+            || self.gateway_endpoint.is_some()
+            || self.mqtt_auth_endpoint.is_some()
+            || self.workload_auth_secret_dir.is_some()
+            || self.pgwire_tls_cert_file.is_some()
+            || self.pgwire_tls_key_file.is_some()
+            || self.pgwire_host_port.is_some()
+            || self.mqtt_host_port.is_some()
+            || self.mqtt_state_file.is_some()
+            || self.sql_templates_file.is_some()
+            || self.namespace_scope.is_some()
+    }
+
+    pub fn apply_process_env(&mut self, mode: &mut Mode) -> Result<()> {
+        self.apply_env_overrides(mode, |key| std::env::var(key).ok())
+    }
+
+    pub fn apply_env_overrides(
+        &mut self,
+        mode: &mut Mode,
+        lookup: impl Fn(&str) -> Option<String>,
+    ) -> Result<()> {
+        let non_empty = |key: &str| {
+            lookup(key)
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty())
+        };
+        if let Some(raw_mode) = non_empty("MAGICDATAHUB_MODE") {
+            *mode = match raw_mode.to_ascii_lowercase().as_str() {
+                "standalone" => Mode::Standalone,
+                "integrated" => Mode::Integrated,
+                _ => return Err(Error::Invalid("invalid MAGICDATAHUB_MODE value")),
+            };
+        }
+        if let Some(v) = non_empty("DEFAULT_NAMESPACE") {
+            self.default_namespace = Some(v);
+        }
+        if let Some(v) = non_empty("OAUTH_ISSUER") {
+            self.oauth_issuer = Some(v);
+        }
+        if let Some(v) = non_empty("CAS_SERVICE_ENDPOINT") {
+            self.cas_service_endpoint = Some(v);
+        }
+        if let Some(v) = non_empty("CAS_JWKS_URL") {
+            self.cas_jwks_url = Some(v);
+        }
+        if let Some(v) = non_empty("CAS_TOKEN_URL") {
+            self.cas_token_url = Some(v);
+        }
+        if let Some(v) = non_empty("RESOURCE_AUDIENCE") {
+            self.resource_audience = Some(v);
+        }
+        if let Some(v) = non_empty("GATEWAY_AUDIENCE") {
+            self.gateway_audience = Some(v);
+        }
+        if let Some(v) = non_empty("MAGICGATEWAY_ENDPOINT") {
+            self.gateway_endpoint = Some(v);
+        }
+        if let Some(v) = non_empty("MQTT_AUTH_ENDPOINT") {
+            self.mqtt_auth_endpoint = Some(v);
+        }
+        if let Some(v) = non_empty("WORKLOAD_AUTH_SECRET_DIR") {
+            self.workload_auth_secret_dir = Some(PathBuf::from(v));
+        }
+        if let Some(v) = non_empty("PGWIRE_TLS_CERT_FILE") {
+            self.pgwire_tls_cert_file = Some(PathBuf::from(v));
+        }
+        if let Some(v) = non_empty("PGWIRE_TLS_KEY_FILE") {
+            self.pgwire_tls_key_file = Some(PathBuf::from(v));
+        }
+        if let Some(v) = lookup("PGWIRE_HOST_PORT") {
+            self.pgwire_host_port = parse_optional_host_port(&v)?;
+        }
+        if let Some(v) = lookup("MQTT_HOST_PORT") {
+            self.mqtt_host_port = parse_optional_host_port(&v)?;
+        }
+        if let Some(v) = non_empty("MQTT_STATE_FILE") {
+            self.mqtt_state_file = Some(PathBuf::from(v));
+        }
+        if let Some(v) = non_empty("SQL_TEMPLATES_FILE") {
+            self.sql_templates_file = Some(PathBuf::from(v));
+        }
+        if let Some(v) = non_empty("NAMESPACE_SCOPE") {
+            self.namespace_scope = Some(v);
+        }
+        Ok(())
+    }
+
     pub fn resolve_paths(&mut self, base: &Path) -> Result<()> {
         for path in [
-            &mut self.runtime_instance_file,
-            &mut self.control_secret_file,
-            &mut self.credential_file,
-            &mut self.mqtt_gateway_secret_file,
+            &mut self.workload_auth_secret_dir,
+            &mut self.pgwire_tls_cert_file,
+            &mut self.pgwire_tls_key_file,
             &mut self.mqtt_state_file,
+            &mut self.sql_templates_file,
         ]
         .into_iter()
         .flatten()
@@ -54,96 +161,117 @@ impl PlatformConfig {
     }
 
     pub fn validate(&self, mode: Mode) -> Result<()> {
-        if let Some(endpoint) = &self.mqtt_auth_endpoint
-            && !valid_http_url(endpoint, true)
-        {
-            return Err(Error::Invalid("invalid platform.mqtt_auth_endpoint URL"));
-        }
         if matches!(mode, Mode::Standalone) {
-            if self.runtime_instance_file.is_some()
-                || self.control_secret_file.is_some()
-                || self.credential_file.is_some()
-                || self.mqtt_auth_endpoint.is_some()
-                || self.mqtt_gateway_secret_file.is_some()
-                || self.mqtt_state_file.is_some()
-                || self.super_console_enabled
-            {
+            if self.has_any_setting() {
                 return Err(Error::Invalid(
                     "standalone mode must not define [platform] integrated settings",
                 ));
             }
             return Ok(());
         }
-        if self
-            .runtime_instance_file
-            .as_ref()
-            .is_none_or(|p| p.as_os_str().is_empty())
-            || self
-                .control_secret_file
-                .as_ref()
-                .is_none_or(|p| p.as_os_str().is_empty())
-        {
+        if self.pgwire_tls_cert_file.is_some() != self.pgwire_tls_key_file.is_some() {
             return Err(Error::Invalid(
-                "integrated mode requires platform.runtime_instance_file and platform.control_secret_file",
+                "PGWIRE_TLS_CERT_FILE and PGWIRE_TLS_KEY_FILE must be provided together",
             ));
+        }
+        if let Some(port) = self.pgwire_host_port {
+            validate_host_port(port)?;
+        }
+        if let Some(port) = self.mqtt_host_port {
+            validate_host_port(port)?;
+        }
+        let default_ns = self
+            .default_namespace
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("");
+        if !valid_startup_identifier(default_ns) {
+            return Err(Error::Invalid(
+                "integrated mode requires valid DEFAULT_NAMESPACE",
+            ));
+        }
+        let oauth_issuer = self.oauth_issuer.as_deref().map(str::trim).unwrap_or("");
+        if !valid_http_url(oauth_issuer, false) {
+            return Err(Error::Invalid(
+                "integrated mode requires valid OAUTH_ISSUER origin URL",
+            ));
+        }
+        if let Some(cas) = self.cas_service_endpoint.as_deref()
+            && !valid_http_url(cas, false)
+        {
+            return Err(Error::Invalid("invalid CAS_SERVICE_ENDPOINT URL"));
+        }
+        if let Some(jwks) = self.cas_jwks_url.as_deref()
+            && !valid_http_url(jwks, true)
+        {
+            return Err(Error::Invalid("invalid CAS_JWKS_URL URL"));
+        }
+        if let Some(tok) = self.cas_token_url.as_deref()
+            && !valid_http_url(tok, true)
+        {
+            return Err(Error::Invalid("invalid CAS_TOKEN_URL URL"));
+        }
+        if let Some(gw) = self.gateway_endpoint.as_deref()
+            && !valid_http_url(gw, true)
+        {
+            return Err(Error::Invalid("invalid MAGICGATEWAY_ENDPOINT URL"));
+        }
+        if let Some(endpoint) = self.mqtt_auth_endpoint.as_deref()
+            && !valid_http_url(endpoint, true)
+        {
+            return Err(Error::Invalid("invalid MQTT_AUTH_ENDPOINT URL"));
+        }
+        let scope = self.namespace_scope.as_deref().unwrap_or("*");
+        if !valid_namespace_scope(scope) {
+            return Err(Error::Invalid("invalid NAMESPACE_SCOPE"));
+        }
+        if let Some(aud) = self.resource_audience.as_deref()
+            && !valid_audience(aud)
+        {
+            return Err(Error::Invalid("invalid RESOURCE_AUDIENCE"));
+        }
+        if let Some(aud) = self.gateway_audience.as_deref()
+            && !valid_audience(aud)
+        {
+            return Err(Error::Invalid("invalid GATEWAY_AUDIENCE"));
         }
         Ok(())
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct RuntimeInstanceStartup {
-    pub api_version: String,
-    pub instance_id: String,
-    pub incarnation: String,
-    pub kind: String,
-    pub replica_id: String,
-    pub replica_count: u32,
-    pub namespace: String,
-    pub namespace_scope: String,
-    pub address: String,
-    pub bootstrap_applications: Vec<String>,
-}
-
-impl RuntimeInstanceStartup {
-    pub fn validate_and_digest(&self) -> Result<String> {
-        if self.api_version != STARTUP_API_VERSION
-            || !valid_startup_identifier(&self.instance_id)
-            || !valid_startup_identifier(&self.incarnation)
-            || !valid_startup_identifier(&self.replica_id)
-            || !valid_startup_identifier(&self.namespace)
-            || self.kind != "datahub"
-            || self.replica_count != 1
-            || !valid_namespace_scope(&self.namespace_scope)
-            || !valid_http_url(&self.address, false)
-            || !self.bootstrap_applications.is_empty()
-        {
-            return Err(Error::Invalid(
-                "integrated runtime-instance.json contract is invalid",
-            ));
-        }
-        let encoded = serde_json::to_vec(self)
-            .map_err(|_| Error::Invalid("failed to encode runtime-instance.json"))?;
-        if encoded.len() > MAX_STARTUP_BYTES {
-            return Err(Error::Invalid("runtime-instance.json exceeds size limit"));
-        }
-        Ok(format!("sha256:{}", sha256_hex(&encoded)))
+fn parse_optional_host_port(raw: &str) -> Result<Option<u16>> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
     }
+    if trimmed.starts_with('0') || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(Error::Invalid("host port must be a canonical integer"));
+    }
+    let port: u16 = trimmed
+        .parse()
+        .map_err(|_| Error::Invalid("host port out of range"))?;
+    validate_host_port(port)?;
+    Ok(Some(port))
 }
 
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct RuntimeInstanceCredential {
-    pub api_version: String,
-    pub startup_digest: String,
-    pub endpoint_id: i64,
-    pub client_id: String,
-    pub namespace: String,
-    pub scope: String,
-    pub cas_origin: String,
-    pub panel_origin: String,
-    pub secret_digest: String,
+fn validate_host_port(port: u16) -> Result<()> {
+    if port < 1024 {
+        return Err(Error::Invalid("host port must be within 1024..=65535"));
+    }
+    if matches!(port, 6379 | 8080 | 8443 | 9090) {
+        return Err(Error::Invalid(
+            "host port conflicts with reserved platform port",
+        ));
+    }
+    Ok(())
+}
+
+fn valid_audience(value: &str) -> bool {
+    let trimmed = value.trim();
+    !trimmed.is_empty()
+        && trimmed != "*"
+        && trimmed.len() <= 256
+        && !trimmed.bytes().any(|b| b <= 0x20 || b >= 0x7f || b == b',')
 }
 
 #[derive(Clone)]
@@ -175,79 +303,114 @@ impl fmt::Debug for SecretMaterial {
 
 #[derive(Clone, Debug)]
 pub struct PlatformRuntime {
-    pub startup: RuntimeInstanceStartup,
-    pub startup_digest: String,
-    pub control_secret: SecretMaterial,
+    pub default_namespace: String,
+    pub oauth_issuer: String,
+    pub cas_service_endpoint: Option<String>,
+    pub cas_jwks_url: String,
+    pub cas_token_url: String,
+    pub resource_audience: String,
+    pub gateway_audience: String,
+    pub gateway_endpoint: Option<String>,
     pub mqtt_auth_endpoint: Option<String>,
-    pub mqtt_gateway_secret: Option<SecretMaterial>,
+    pub workload_auth_secret_dir: Option<PathBuf>,
+    pub pgwire_tls_cert_file: Option<PathBuf>,
+    pub pgwire_tls_key_file: Option<PathBuf>,
+    pub pgwire_host_port: Option<u16>,
+    pub mqtt_host_port: Option<u16>,
     pub mqtt_state_file: Option<PathBuf>,
-    pub super_console_enabled: bool,
+    pub sql_templates_file: Option<PathBuf>,
+    pub namespace_scope: String,
 }
 
 impl PlatformRuntime {
     pub fn load(config: &PlatformConfig) -> Result<Self> {
-        let instance_path = config
-            .runtime_instance_file
-            .as_ref()
-            .ok_or(Error::Invalid("missing platform.runtime_instance_file"))?;
-        let secret_path = config
-            .control_secret_file
-            .as_ref()
-            .ok_or(Error::Invalid("missing platform.control_secret_file"))?;
+        config.validate(Mode::Integrated)?;
+        let default_namespace = config
+            .default_namespace
+            .as_deref()
+            .unwrap()
+            .trim()
+            .to_owned();
+        let oauth_issuer = config
+            .oauth_issuer
+            .as_deref()
+            .unwrap()
+            .trim()
+            .trim_end_matches('/')
+            .to_owned();
+        let cas_service_endpoint = config
+            .cas_service_endpoint
+            .as_deref()
+            .map(|s| s.trim().trim_end_matches('/').to_owned())
+            .filter(|s| !s.is_empty());
+        let cas_origin = cas_service_endpoint.as_deref().unwrap_or(&oauth_issuer);
+        let cas_jwks_url = config
+            .cas_jwks_url
+            .clone()
+            .unwrap_or_else(|| format!("{cas_origin}/oauth/jwks"));
+        let cas_token_url = config
+            .cas_token_url
+            .clone()
+            .unwrap_or_else(|| format!("{cas_origin}/oauth/token"));
+        let gateway_endpoint = config
+            .gateway_endpoint
+            .as_deref()
+            .map(|s| s.trim().trim_end_matches('/').to_owned())
+            .filter(|s| !s.is_empty());
+        let mqtt_auth_endpoint = config.mqtt_auth_endpoint.clone().or_else(|| {
+            gateway_endpoint
+                .as_deref()
+                .map(|gw| format!("{gw}/api/v1/internal/mqtt/auth"))
+        });
 
-        let startup_bytes = read_non_symlink(instance_path, MAX_STARTUP_BYTES)?;
-        let startup: RuntimeInstanceStartup = serde_json::from_slice(&startup_bytes)
-            .map_err(|_| Error::Invalid("invalid runtime-instance.json syntax or fields"))?;
-        let startup_digest = startup.validate_and_digest()?;
-
-        let control_secret = read_secret_file(secret_path)?;
-
-        if let Some(cred_path) = &config.credential_file {
-            let cred_bytes = read_non_symlink(cred_path, 64 * 1024)?;
-            let cred: RuntimeInstanceCredential = serde_json::from_slice(&cred_bytes)
-                .map_err(|_| Error::Invalid("invalid platform credential.json"))?;
-            if cred.api_version != CREDENTIAL_API_VERSION
-                || cred.startup_digest != startup_digest
-                || cred.endpoint_id <= 0
-                || cred.client_id.is_empty()
-                || cred.client_id.len() > 256
-                || cred.client_id.trim() != cred.client_id
-                || cred.client_id.chars().any(char::is_control)
-                || cred.namespace != startup.namespace
-                || cred.scope != EXECUTION_READ_SCOPE
-                || !valid_http_url(&cred.cas_origin, false)
-                || !valid_http_url(&cred.panel_origin, false)
-                || cred.secret_digest != control_secret.prefixed_digest()
-            {
-                return Err(Error::Invalid(
-                    "platform credential.json does not match runtime-instance.json or control secret",
-                ));
-            }
+        if let (Some(cert), Some(key)) = (
+            config.pgwire_tls_cert_file.as_ref(),
+            config.pgwire_tls_key_file.as_ref(),
+        ) {
+            let _ = read_non_symlink(cert, MAX_TLS_FILE_BYTES)?;
+            let _ = read_non_symlink(key, MAX_TLS_FILE_BYTES)?;
         }
 
-        let mqtt_gateway_secret = config
-            .mqtt_gateway_secret_file
-            .as_ref()
-            .map(|p| read_secret_file(p))
-            .transpose()?;
-
         Ok(Self {
-            startup,
-            startup_digest,
-            control_secret,
-            mqtt_auth_endpoint: config.mqtt_auth_endpoint.clone(),
-            mqtt_gateway_secret,
+            default_namespace,
+            oauth_issuer,
+            cas_service_endpoint,
+            cas_jwks_url,
+            cas_token_url,
+            resource_audience: config
+                .resource_audience
+                .clone()
+                .unwrap_or_else(|| DEFAULT_RESOURCE_AUDIENCE.to_owned()),
+            gateway_audience: config
+                .gateway_audience
+                .clone()
+                .unwrap_or_else(|| DEFAULT_GATEWAY_AUDIENCE.to_owned()),
+            gateway_endpoint,
+            mqtt_auth_endpoint,
+            workload_auth_secret_dir: config.workload_auth_secret_dir.clone(),
+            pgwire_tls_cert_file: config.pgwire_tls_cert_file.clone(),
+            pgwire_tls_key_file: config.pgwire_tls_key_file.clone(),
+            pgwire_host_port: config.pgwire_host_port,
+            mqtt_host_port: config.mqtt_host_port,
             mqtt_state_file: config.mqtt_state_file.clone(),
-            super_console_enabled: config.super_console_enabled,
+            sql_templates_file: config.sql_templates_file.clone(),
+            namespace_scope: config
+                .namespace_scope
+                .clone()
+                .unwrap_or_else(|| "*".to_owned()),
         })
     }
 
     pub fn allows_namespace(&self, ns: &str) -> bool {
-        namespace_scope_allows(&self.startup.namespace_scope, ns)
+        namespace_scope_allows(&self.namespace_scope, ns)
     }
 
     pub fn namespace_scope(&self) -> &str {
-        &self.startup.namespace_scope
+        &self.namespace_scope
+    }
+
+    pub fn pgwire_tls_required(&self) -> bool {
+        self.pgwire_tls_cert_file.is_some() && self.pgwire_tls_key_file.is_some()
     }
 }
 
@@ -405,7 +568,10 @@ fn hex_lower(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::{
+        collections::HashMap,
+        sync::atomic::{AtomicU64, Ordering},
+    };
 
     struct TempDir(PathBuf);
     impl TempDir {
@@ -426,136 +592,89 @@ mod tests {
         }
     }
 
-    fn valid_startup() -> RuntimeInstanceStartup {
-        RuntimeInstanceStartup {
-            api_version: STARTUP_API_VERSION.into(),
-            instance_id: "datahub-inst-01".into(),
-            incarnation: "inc-0001".into(),
-            kind: "datahub".into(),
-            replica_id: "replica-1".into(),
-            replica_count: 1,
-            namespace: "default".into(),
-            namespace_scope: "t001,t002".into(),
-            address: "http://native-inst01-datahub:8080".into(),
-            bootstrap_applications: vec![],
-        }
-    }
-
     #[test]
-    fn canonical_digest_and_scope_validation_match_platform_contract() {
-        let s = valid_startup();
-        let digest = s.validate_and_digest().unwrap();
-        let expected_raw = serde_json::to_vec(&serde_json::json!({
-            "apiVersion": "magic.runtime-instance/v1",
-            "instanceId": "datahub-inst-01",
-            "incarnation": "inc-0001",
-            "kind": "datahub",
-            "replicaId": "replica-1",
-            "replicaCount": 1,
-            "namespace": "default",
-            "namespaceScope": "t001,t002",
-            "address": "http://native-inst01-datahub:8080",
-            "bootstrapApplications": []
-        }))
-        .unwrap();
-        // Compare JSON object string serialization directly against canonical Go order:
-        let serialized = serde_json::to_vec(&s).unwrap();
-        assert_eq!(digest, format!("sha256:{}", sha256_hex(&serialized)));
-        assert_ne!(expected_raw.len(), 0);
+    fn env_overrides_derive_defaults_and_validate_boundaries() {
+        let mut mode = Mode::Standalone;
+        let mut cfg = PlatformConfig::default();
+        let vars: HashMap<&str, &str> = HashMap::from([
+            ("MAGICDATAHUB_MODE", "integrated"),
+            ("DEFAULT_NAMESPACE", "panel"),
+            ("OAUTH_ISSUER", "https://panel.local.vpc"),
+            ("CAS_SERVICE_ENDPOINT", "http://magiccas:8080"),
+            ("MAGICGATEWAY_ENDPOINT", "http://magicgateway:8080"),
+            ("PGWIRE_HOST_PORT", "5432"),
+            ("MQTT_HOST_PORT", ""),
+        ]);
+        cfg.apply_env_overrides(&mut mode, |k| vars.get(k).map(|v| (*v).to_owned()))
+            .unwrap();
+        assert_eq!(mode, Mode::Integrated);
+        let rt = PlatformRuntime::load(&cfg).unwrap();
+        assert_eq!(rt.resource_audience, "api://magicdatahub");
+        assert_eq!(rt.gateway_audience, "api://magicrunner");
+        assert_eq!(rt.namespace_scope, "*");
+        assert_eq!(rt.cas_jwks_url, "http://magiccas:8080/oauth/jwks");
+        assert_eq!(rt.cas_token_url, "http://magiccas:8080/oauth/token");
+        assert_eq!(
+            rt.mqtt_auth_endpoint.as_deref(),
+            Some("http://magicgateway:8080/api/v1/internal/mqtt/auth")
+        );
+        assert_eq!(rt.pgwire_host_port, Some(5432));
+        assert_eq!(rt.mqtt_host_port, None);
+        assert!(!rt.pgwire_tls_required());
 
+        // Reserved port rejected.
+        let mut bad_port = Mode::Integrated;
+        let mut bad_cfg = PlatformConfig::default();
+        assert!(
+            bad_cfg
+                .apply_env_overrides(&mut bad_port, |k| {
+                    (k == "MQTT_HOST_PORT").then(|| "8080".to_owned())
+                })
+                .is_err()
+        );
+
+        // Standalone rejects integrated fields.
+        assert!(cfg.validate(Mode::Standalone).is_err());
+
+        // Namespace scope checks.
         assert!(namespace_scope_allows("*", "t999"));
         assert!(namespace_scope_allows("t001,t002", "t001"));
         assert!(!namespace_scope_allows("t001,t002", "t003"));
         assert!(!valid_namespace_scope("t002,t001"));
-        assert!(!valid_namespace_scope("t001,t001"));
-        assert!(!valid_namespace_scope(""));
-
-        let mut bad_kind = valid_startup();
-        bad_kind.kind = "gateway".into();
-        assert!(bad_kind.validate_and_digest().is_err());
-        let mut bad_boot = valid_startup();
-        bad_boot.bootstrap_applications = vec!["app1".into()];
-        assert!(bad_boot.validate_and_digest().is_err());
-
-        let mut bad_rep = valid_startup();
-        bad_rep.replica_count = 2;
-        assert!(bad_rep.validate_and_digest().is_err());
     }
 
     #[test]
-    fn platform_runtime_loads_secrets_validates_credential_and_rejects_symlinks() {
+    fn rejects_half_paired_and_symlinked_pgwire_tls_files() {
         let tmp = TempDir::new();
-        let startup = valid_startup();
-        let startup_path = tmp.0.join("runtime-instance.json");
-        std::fs::write(&startup_path, serde_json::to_vec(&startup).unwrap()).unwrap();
-        let digest = startup.validate_and_digest().unwrap();
+        let cert = tmp.0.join("tls.crt");
+        let key = tmp.0.join("tls.key");
+        std::fs::write(&cert, "cert-data").unwrap();
+        std::fs::write(&key, "key-data").unwrap();
 
-        let secret = "control-secret-0123456789abcdef";
-        let secret_path = tmp.0.join("control-secret");
-        std::fs::write(&secret_path, secret).unwrap();
-        let secret_digest = format!("sha256:{}", sha256_hex(secret.as_bytes()));
-
-        let cred_path = tmp.0.join("credential.json");
-        std::fs::write(
-            &cred_path,
-            serde_json::to_vec(&serde_json::json!({
-                "apiVersion": CREDENTIAL_API_VERSION,
-                "startupDigest": digest,
-                "endpointId": 42,
-                "clientId": "datahub-client",
-                "namespace": "default",
-                "scope": EXECUTION_READ_SCOPE,
-                "casOrigin": "http://cas:8080",
-                "panelOrigin": "http://panel:8080",
-                "secretDigest": secret_digest,
-            }))
-            .unwrap(),
-        )
-        .unwrap();
-
-        let cfg = PlatformConfig {
-            runtime_instance_file: Some(startup_path.clone()),
-            control_secret_file: Some(secret_path.clone()),
-            credential_file: Some(cred_path.clone()),
-            mqtt_auth_endpoint: Some("http://magic-panel:8080/internal/mqtt/auth".into()),
-            mqtt_gateway_secret_file: None,
-            mqtt_state_file: None,
-            super_console_enabled: false,
+        let base = PlatformConfig {
+            default_namespace: Some("panel".into()),
+            oauth_issuer: Some("https://panel.local.vpc".into()),
+            pgwire_tls_cert_file: Some(cert.clone()),
+            ..Default::default()
         };
-        let rt = PlatformRuntime::load(&cfg).unwrap();
-        assert!(rt.allows_namespace("t001"));
-        assert!(!rt.allows_namespace("t003"));
-        assert!(!format!("{rt:?}").contains(secret));
+        assert!(PlatformRuntime::load(&base).is_err());
 
-        // Corrupt credential digest must fail.
-        std::fs::write(
-            &cred_path,
-            serde_json::to_vec(&serde_json::json!({
-                "apiVersion": CREDENTIAL_API_VERSION,
-                "startupDigest": "sha256:0000",
-                "endpointId": 42,
-                "clientId": "datahub-client",
-                "namespace": "default",
-                "scope": EXECUTION_READ_SCOPE,
-                "casOrigin": "http://cas:8080",
-                "panelOrigin": "http://panel:8080",
-                "secretDigest": secret_digest,
-            }))
-            .unwrap(),
-        )
-        .unwrap();
-        assert!(PlatformRuntime::load(&cfg).is_err());
+        let paired = PlatformConfig {
+            pgwire_tls_key_file: Some(key.clone()),
+            ..base.clone()
+        };
+        let rt = PlatformRuntime::load(&paired).unwrap();
+        assert!(rt.pgwire_tls_required());
 
         #[cfg(unix)]
         {
-            let link_path = tmp.0.join("symlink-secret");
-            std::os::unix::fs::symlink(&secret_path, &link_path).unwrap();
-            let bad_cfg = PlatformConfig {
-                credential_file: None,
-                control_secret_file: Some(link_path),
-                ..cfg
+            let link = tmp.0.join("link.key");
+            std::os::unix::fs::symlink(&key, &link).unwrap();
+            let symlinked = PlatformConfig {
+                pgwire_tls_key_file: Some(link),
+                ..base
             };
-            assert!(PlatformRuntime::load(&bad_cfg).is_err());
+            assert!(PlatformRuntime::load(&symlinked).is_err());
         }
     }
 }

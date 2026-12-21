@@ -22,9 +22,14 @@
   </aside>
   <div class="workspace">
     <header class="topbar">
-      <button type="button" id="toggle-database-tree" aria-controls="database-navigation" aria-expanded="false" hidden>☰ 数据库树</button>
-      <span>工作空间 <span class="separator">/</span> <strong id="breadcrumb">加载中…</strong></span>
-      <span id="connection" role="status">正在连接…</span>
+      <div class="topbar-left">
+        <button type="button" id="toggle-database-tree" aria-controls="database-navigation" aria-expanded="false" hidden>☰ 数据库树</button>
+        <span>工作空间 <span class="separator">/</span> <strong id="breadcrumb">加载中…</strong></span>
+      </div>
+      <div class="topbar-right">
+        <div id="namespace-switcher" class="namespace-switcher" hidden></div>
+        <span id="connection" role="status">正在连接…</span>
+      </div>
     </header>
     <div class="workspace-body">
       <aside id="database-navigation" class="database-navigation" aria-label="数据库目录" hidden>
@@ -69,13 +74,13 @@
   <dialog id="auth-dialog" aria-labelledby="auth-dialog-title">
     <form id="auth-form">
       <div class="dialog-heading">
-        <div><div class="eyebrow">AUTHENTICATION</div><h2 id="auth-dialog-title">输入管理口令</h2></div>
+        <div><div class="eyebrow">AUTHENTICATION</div><h2 id="auth-dialog-title">登录管理控制台</h2></div>
       </div>
       <div class="panel-body">
-        <div class="notice">当前管理控制台已启用 Bearer Token 保护，请输入配置的口令以继续。</div>
+        <div id="auth-dialog-hint" class="notice">当前管理控制台已启用 Bearer Token 保护，请输入令牌以继续。</div>
         <label class="field">
-          <span>管理 Token</span>
-          <input id="auth-token-input" type="password" autocomplete="current-password" required placeholder="输入 Bearer Token">
+          <span id="auth-token-label">Bearer Token</span>
+          <input id="auth-token-input" type="password" autocomplete="current-password" required placeholder="输入 Bearer Token / CAS Access Token">
         </label>
         <p id="auth-error" class="form-error" role="alert" hidden></p>
       </div>

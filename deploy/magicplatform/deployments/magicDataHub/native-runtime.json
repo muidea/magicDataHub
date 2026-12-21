@@ -1,0 +1,228 @@
+{
+  "apiVersion": "magic.native-runtime/v1",
+  "singleton": true,
+  "installationScope": "platform",
+  "applicationRef": {
+    "uuid": "4f8a2c1d9e7b4a50b6c3d2e1f0a98765",
+    "name": "magicDataHub"
+  },
+  "parameters": {
+    "default-namespace": {
+      "type": "string",
+      "required": true,
+      "default": "panel",
+      "pattern": "^[a-z0-9_-]{1,64}$",
+      "description": "Platform default namespace owning shared management authorities."
+    },
+    "oauth-issuer": {
+      "type": "string",
+      "required": true,
+      "default": "https://panel.local.vpc",
+      "pattern": "^https://[^\\s/]+$",
+      "description": "Default namespace CAS public OAuth issuer origin (e.g. https://panel.local.vpc)."
+    },
+    "cas-service-endpoint": {
+      "type": "string",
+      "required": true,
+      "default": "http://magiccas:8080",
+      "pattern": "^https?://[^\\s/]+$",
+      "description": "Internal CAS service base URL used for JWKS and OAuth2 token exchange."
+    },
+    "namespace-scope": {
+      "type": "string",
+      "required": false,
+      "default": "*",
+      "pattern": "^(\\*|[a-zA-Z0-9][a-zA-Z0-9_-]*(,[a-zA-Z0-9][a-zA-Z0-9_-]*)*)$",
+      "description": "Allowed tenant namespace scope served by this singleton instance (* for all)."
+    },
+    "pgwire-host-port": {
+      "type": "string",
+      "required": false,
+      "default": "",
+      "pattern": "^(|[1-9][0-9]{3,4})$",
+      "description": "Optional host TCP port exposing PGWire (1024..65535). Leave empty for internal-only access."
+    },
+    "mqtt-host-port": {
+      "type": "string",
+      "required": false,
+      "default": "",
+      "pattern": "^(|[1-9][0-9]{3,4})$",
+      "description": "Optional host TCP port exposing MQTT broker (1024..65535). Leave empty for internal-only access."
+    }
+  },
+  "components": [
+    {
+      "key": "datahub",
+      "image": {
+        "apiVersion": "magic.image/v1",
+        "reference": "docker.io/muidea/magicdatahub",
+        "tag": "v0.2.1",
+        "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "command": [
+        "--config",
+        "/opt/magicdatahub/config/integrated/host.toml"
+      ],
+      "user": "65532:65532",
+      "restart": "unless-stopped",
+      "stopGracePeriodSeconds": 30,
+      "readOnly": true,
+      "tmpfs": [
+        "/tmp:rw,noexec,nosuid,size=64m"
+      ],
+      "capDrop": [
+        "ALL"
+      ],
+      "networkScope": "bridge",
+      "mountRuntimeConfig": false,
+      "ports": [
+        {
+          "key": "http",
+          "port": 8080,
+          "protocol": "http"
+        },
+        {
+          "key": "mqtt-ws",
+          "port": 8083,
+          "protocol": "http"
+        },
+        {
+          "key": "pgwire",
+          "port": 5432,
+          "protocol": "tcp",
+          "hostPortParameterRef": "pgwire-host-port"
+        },
+        {
+          "key": "mqtt",
+          "port": 1883,
+          "protocol": "tcp",
+          "hostPortParameterRef": "mqtt-host-port"
+        }
+      ],
+      "readiness": {
+        "type": "http",
+        "portRef": "http",
+        "path": "/health/ready",
+        "timeoutSeconds": 3,
+        "retries": 20
+      },
+      "environment": {
+        "MAGICDATAHUB_MODE": {
+          "literal": "integrated"
+        },
+        "DEFAULT_NAMESPACE": {
+          "parameterRef": "default-namespace"
+        },
+        "OAUTH_ISSUER": {
+          "parameterRef": "oauth-issuer"
+        },
+        "CAS_SERVICE_ENDPOINT": {
+          "parameterRef": "cas-service-endpoint"
+        },
+        "NAMESPACE_SCOPE": {
+          "parameterRef": "namespace-scope"
+        },
+        "PGWIRE_HOST_PORT": {
+          "parameterRef": "pgwire-host-port"
+        },
+        "MQTT_HOST_PORT": {
+          "parameterRef": "mqtt-host-port"
+        },
+        "MAGICGATEWAY_ENDPOINT": {
+          "dependencyOutputRef": {
+            "binding": "service-magicgateway",
+            "output": "endpoint"
+          }
+        },
+        "PGWIRE_TLS_CERT_FILE": {
+          "dependencyOutputRef": {
+            "binding": "secret-pgwire-tls-cert",
+            "output": "path"
+          }
+        },
+        "PGWIRE_TLS_KEY_FILE": {
+          "dependencyOutputRef": {
+            "binding": "secret-pgwire-tls-key",
+            "output": "path"
+          }
+        },
+        "WORKLOAD_AUTH_SECRET_DIR": {
+          "literal": "/var/app/secret/runtime/authorization/identity-datahub-service"
+        },
+        "MQTT_STATE_FILE": {
+          "literal": "/opt/magicdatahub/var/mqtt-state.json"
+        },
+        "SQL_TEMPLATES_FILE": {
+          "literal": "/opt/magicdatahub/var/sql-templates.json"
+        }
+      },
+      "mounts": [
+        {
+          "volumeRef": "datahub-var",
+          "target": "/opt/magicdatahub/var"
+        }
+      ]
+    }
+  ],
+  "volumes": [
+    {
+      "key": "datahub-var",
+      "backend": "localDirectory",
+      "scope": "component",
+      "consumers": [
+        "datahub"
+      ],
+      "accessMode": "singleWriter",
+      "retainOnUninstall": true
+    }
+  ],
+  "dependencies": {
+    "service-magicgateway": {
+      "kind": "service",
+      "contract": "magic.gateway/v1",
+      "operations": [
+        "mqtt-auth.execute"
+      ],
+      "consumers": [
+        "datahub"
+      ],
+      "required": true
+    },
+    "secret-pgwire-tls-cert": {
+      "kind": "secret",
+      "consumers": [
+        "datahub"
+      ],
+      "required": false
+    },
+    "secret-pgwire-tls-key": {
+      "kind": "secret",
+      "consumers": [
+        "datahub"
+      ],
+      "required": false
+    }
+  },
+  "ingressTargets": [
+    {
+      "listenerKey": "http",
+      "componentRef": "datahub",
+      "portRef": "http"
+    },
+    {
+      "listenerKey": "mqtt-ws",
+      "componentRef": "datahub",
+      "portRef": "mqtt-ws"
+    }
+  ],
+  "identityBindings": [
+    {
+      "key": "datahub-service",
+      "runtimeBinding": "identity-datahub-service",
+      "credentialRef": "identity-datahub-service",
+      "consumers": [
+        "datahub"
+      ]
+    }
+  ]
+}

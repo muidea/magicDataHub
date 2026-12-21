@@ -1,7 +1,11 @@
 //! Platform integrated MQTT authentication, mountpoint binding and model-agnostic ACL.
 #![forbid(unsafe_code)]
 use bytes::Bytes;
-use datahub_config::{PlatformRuntime, SecretMaterial, read_non_symlink, valid_startup_identifier};
+use datahub_app::cas_auth::CasRuntimeAuth;
+use datahub_config::{
+    EXECUTION_READ_SCOPE, GATEWAY_BRIDGE_SCOPE, PlatformRuntime, read_non_symlink,
+    valid_startup_identifier,
+};
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, StatusCode, header};
 use hyper_util::rt::TokioIo;
@@ -15,7 +19,6 @@ use modorch_mqtt::{
     Principal, PrincipalKey, PublishAuthContext, PublishGrant, PublishKind, unix_time_ms,
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs,
@@ -114,12 +117,13 @@ struct PersistedRegistry {
 
 pub(crate) struct TenantMqttRegistry {
     platform: PlatformRuntime,
+    cas_auth: CasRuntimeAuth,
     state_file: Option<PathBuf>,
     state: RwLock<PersistedRegistry>,
 }
 
 impl TenantMqttRegistry {
-    pub(crate) fn load(platform: PlatformRuntime) -> crate::Result<Self> {
+    pub(crate) fn load(platform: PlatformRuntime, cas_auth: CasRuntimeAuth) -> crate::Result<Self> {
         let state_file = platform.mqtt_state_file.clone();
         let initial = if let Some(path) = &state_file {
             if path.exists() {
@@ -148,6 +152,7 @@ impl TenantMqttRegistry {
         };
         Ok(Self {
             platform,
+            cas_auth,
             state_file,
             state: RwLock::new(initial),
         })
@@ -155,6 +160,10 @@ impl TenantMqttRegistry {
 
     pub(crate) fn platform(&self) -> &PlatformRuntime {
         &self.platform
+    }
+
+    pub(crate) fn cas_auth(&self) -> &CasRuntimeAuth {
+        &self.cas_auth
     }
 
     pub(crate) fn get_domain(&self, ns: &str) -> TenantMqttDomainView {
@@ -229,17 +238,6 @@ fn valid_mqtt_username(name: &str) -> bool {
         && !name.chars().any(|c| c.is_control() || c.is_whitespace())
 }
 
-fn constant_time_eq_bytes(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (&x, &y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct HttpAuthResponse {
@@ -258,7 +256,7 @@ struct HttpAuthResponse {
 
 async fn call_auth_endpoint(
     endpoint: &str,
-    control_secret: &SecretMaterial,
+    bearer_jwt: &str,
     namespace: &str,
     raw_user: &str,
     password: &str,
@@ -286,10 +284,7 @@ async fn call_auth_endpoint(
         .uri(path)
         .header(header::HOST, authority)
         .header(header::CONTENT_TYPE, "application/json")
-        .header(
-            header::AUTHORIZATION,
-            format!("Bearer {}", control_secret.as_str()),
-        )
+        .header(header::AUTHORIZATION, format!("Bearer {bearer_jwt}"))
         .header(header::CONNECTION, "close")
         .body(Full::new(Bytes::from(body_bytes)))
         .map_err(|_| AuthError::Unavailable)?;
@@ -453,23 +448,38 @@ impl PlatformAuthHandler {
         let platform = self.registry.platform();
 
         if username == GATEWAY_USERNAME {
-            let expected = platform
-                .mqtt_gateway_secret
-                .as_ref()
-                .ok_or(AuthError::Denied)?;
-            let actual: [u8; 32] = Sha256::digest(password.as_ref()).into();
-            if !constant_time_eq_bytes(&expected.sha256(), &actual) {
+            let jwt = std::str::from_utf8(password.as_ref()).map_err(|_| AuthError::Denied)?;
+            let auds = [
+                platform.gateway_audience.as_str(),
+                platform.resource_audience.as_str(),
+            ];
+            let principal = self
+                .registry
+                .cas_auth()
+                .verifier
+                .verify_token(jwt, Some(&auds))
+                .await
+                .map_err(|err| {
+                    tracing::warn!(%err, "rejected $magic-gateway CAS JWT");
+                    AuthError::Denied
+                })?;
+            if !principal.is_service()
+                || principal.namespace != platform.default_namespace
+                || principal.active_namespace != platform.default_namespace
+                || (!principal.has_scope(EXECUTION_READ_SCOPE)
+                    && !principal.has_scope(GATEWAY_BRIDGE_SCOPE))
+            {
                 return Err(AuthError::Denied);
             }
             return Ok(AuthDecision::Principal(Principal {
                 key: PrincipalKey {
                     domain: GATEWAY_DOMAIN.into(),
-                    subject: "magic-gateway".into(),
+                    subject: principal.subject,
                 },
                 policy_version: self.registry.state.read().unwrap().policy_version.max(1),
                 expires_at_ms: unix_time_ms().saturating_add(GATEWAY_EXPIRY_SECS * 1000),
                 mountpoint: None,
-                endpoint_id: Some("magic-gateway".into()),
+                endpoint_id: Some(principal.endpoint_id.to_string()),
                 allowed_protocols: Some(vec![5]),
             }));
         }
@@ -501,15 +511,16 @@ impl PlatformAuthHandler {
             return Err(AuthError::Denied);
         }
         let password_str = std::str::from_utf8(password.as_ref()).map_err(|_| AuthError::Denied)?;
-        let resp = call_auth_endpoint(
-            endpoint,
-            &platform.control_secret,
-            ns,
-            raw_user,
-            password_str,
-            auth,
-        )
-        .await?;
+        let Some(token_client) = self.registry.cas_auth().gateway_token_client.as_ref() else {
+            tracing::warn!("missing workload token client for mqtt_auth_endpoint");
+            return Err(AuthError::Unavailable);
+        };
+        let bearer_jwt = token_client.access_token().await.map_err(|err| {
+            tracing::warn!(%err, "failed to acquire CAS workload JWT for MQTT auth callback");
+            AuthError::Unavailable
+        })?;
+        let resp =
+            call_auth_endpoint(endpoint, &bearer_jwt, ns, raw_user, password_str, auth).await?;
         let Some(endpoint_id) = resp.endpoint_id.as_deref() else {
             return Err(AuthError::Denied);
         };

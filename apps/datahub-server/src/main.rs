@@ -26,8 +26,16 @@ fn main() -> Result<()> {
     } else {
         None
     };
+    let cas_auth = match platform.as_ref() {
+        Some(rt) => Some(datahub_mqtt::build_cas_auth(rt)?),
+        None => None,
+    };
     let mut composition = Composition::new(config.clone());
-    let mut mqtt_plan = datahub_mqtt::Plan::load_with_platform(&config, platform.as_ref())?;
+    let mut mqtt_plan = datahub_mqtt::Plan::load_with_platform_and_auth(
+        &config,
+        platform.as_ref(),
+        cas_auth.clone(),
+    )?;
     let fed_plan = datahub_fedengine::Plan::load_with_platform(&config, platform.as_ref())?;
     if fed_plan.management_enabled() || config.web.enabled || platform.is_some() {
         let listen = match config.web.listen {
@@ -56,6 +64,7 @@ fn main() -> Result<()> {
         )?
         .with_bearer_token_file(config.web.bearer_token_file.clone())
         .with_platform(platform)
+        .with_cas_auth(cas_auth)
         .register(&mut composition)?;
     } else {
         mqtt_plan.register(&mut composition)?;

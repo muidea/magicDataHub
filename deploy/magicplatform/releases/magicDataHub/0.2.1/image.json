@@ -1,0 +1,6 @@
+{
+  "apiVersion": "magic.image/v1",
+  "reference": "docker.io/muidea/magicdatahub",
+  "tag": "v0.2.1",
+  "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+}

@@ -181,6 +181,7 @@ pub(crate) fn router(
         registry,
     };
     Router::new()
+        .route("/mqtt.js", get(mqtt_javascript))
         .route("/manage/mqtt.js", get(mqtt_javascript))
         .route("/api/v1/mqtt/stats", get(get_stats))
         .route("/api/v1/mqtt/clients", get(get_clients))

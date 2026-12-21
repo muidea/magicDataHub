@@ -72,7 +72,12 @@ a:hover{color:var(--primary-hover)}
 .logout-btn{margin-top:8px;width:100%}
 .live-dot{display:inline-block;width:6px;height:6px;background:var(--success);border-radius:50%;margin-right:7px}
 .workspace{margin-left:220px;min-height:100vh;display:flex;flex-direction:column}
-.topbar{height:65px;padding:0 36px;background:var(--surface);border-bottom:1px solid var(--split);display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--tertiary)}
+.topbar{height:65px;padding:0 36px;background:var(--surface);border-bottom:1px solid var(--split);display:flex;align-items:center;justify-content:space-between;gap:14px;font-size:12px;color:var(--tertiary)}
+.topbar-left,.topbar-right{display:flex;align-items:center;gap:12px}
+.namespace-switcher{display:flex;align-items:center;gap:6px}
+.ns-label{font-size:11px;color:var(--tertiary)}
+.ns-input{width:130px;padding:5px 8px;font-size:12px}
+.ns-select{padding:5px 8px;font-size:12px}
 .topbar strong{color:var(--muted);font-weight:500}
 .separator{margin:0 13px;color:var(--disabled)}
 #connection{font-size:11px}

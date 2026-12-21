@@ -1,0 +1,151 @@
+{
+  "apiVersion": "magic.authorization-catalog/v1",
+  "entries": [
+    {
+      "ownerModule": "/modules/datahub",
+      "version": "0.0.1",
+      "bindings": [
+        {
+          "scope": "magicdatahub.usage.identity.read",
+          "audience": "api://magicdatahub",
+          "privilegeModule": "/modules/datahub",
+          "privilegePath": "/datahub/api/v1/auth/me",
+          "privilegeValue": 4,
+          "scene": "usage",
+          "namespaceMode": "self",
+          "targetMode": "managed",
+          "subjectKinds": [
+            "human"
+          ],
+          "resourceKey": "identity"
+        },
+        {
+          "scope": "magicdatahub.usage.sources.read",
+          "audience": "api://magicdatahub",
+          "privilegeModule": "/modules/datahub",
+          "privilegePath": "/datahub/api/v1/namespaces/*/sources",
+          "privilegeValue": 4,
+          "scene": "usage",
+          "namespaceMode": "namespace",
+          "targetMode": "managed",
+          "subjectKinds": [
+            "human"
+          ],
+          "resourceKey": "sources"
+        },
+        {
+          "scope": "magicdatahub.usage.sources.write",
+          "audience": "api://magicdatahub",
+          "privilegeModule": "/modules/datahub",
+          "privilegePath": "/datahub/api/v1/namespaces/*/sources",
+          "privilegeValue": 2,
+          "scene": "usage",
+          "namespaceMode": "namespace",
+          "targetMode": "managed",
+          "subjectKinds": [
+            "human"
+          ],
+          "resourceKey": "sources"
+        },
+        {
+          "scope": "magicdatahub.usage.databases.read",
+          "audience": "api://magicdatahub",
+          "privilegeModule": "/modules/datahub",
+          "privilegePath": "/datahub/api/v1/namespaces/*/virtual-databases",
+          "privilegeValue": 4,
+          "scene": "usage",
+          "namespaceMode": "namespace",
+          "targetMode": "managed",
+          "subjectKinds": [
+            "human"
+          ],
+          "resourceKey": "databases"
+        },
+        {
+          "scope": "magicdatahub.usage.sql.query",
+          "audience": "api://magicdatahub",
+          "privilegeModule": "/modules/datahub",
+          "privilegePath": "/datahub/api/v1/namespaces/*/sql-templates",
+          "privilegeValue": 4,
+          "scene": "usage",
+          "namespaceMode": "namespace",
+          "targetMode": "managed",
+          "subjectKinds": [
+            "human"
+          ],
+          "resourceKey": "sql"
+        },
+        {
+          "scope": "magicdatahub.usage.mqtt.read",
+          "audience": "api://magicdatahub",
+          "privilegeModule": "/modules/datahub",
+          "privilegePath": "/datahub/api/v1/namespaces/*/mqtt",
+          "privilegeValue": 4,
+          "scene": "usage",
+          "namespaceMode": "namespace",
+          "targetMode": "managed",
+          "subjectKinds": [
+            "human"
+          ],
+          "resourceKey": "mqtt"
+        },
+        {
+          "scope": "magicdatahub.usage.mqtt.write",
+          "audience": "api://magicdatahub",
+          "privilegeModule": "/modules/datahub",
+          "privilegePath": "/datahub/api/v1/namespaces/*/mqtt",
+          "privilegeValue": 2,
+          "scene": "usage",
+          "namespaceMode": "namespace",
+          "targetMode": "managed",
+          "subjectKinds": [
+            "human"
+          ],
+          "resourceKey": "mqtt"
+        },
+        {
+          "scope": "magicdatahub.management.admin.read",
+          "audience": "api://magicdatahub",
+          "privilegeModule": "/modules/datahub",
+          "privilegePath": "/datahub/api/v1/admin",
+          "privilegeValue": 4,
+          "scene": "management",
+          "namespaceMode": "platform",
+          "targetMode": "home",
+          "subjectKinds": [
+            "human"
+          ],
+          "resourceKey": "admin"
+        },
+        {
+          "scope": "magicdatahub.management.admin.write",
+          "audience": "api://magicdatahub",
+          "privilegeModule": "/modules/datahub",
+          "privilegePath": "/datahub/api/v1/admin",
+          "privilegeValue": 2,
+          "scene": "management",
+          "namespaceMode": "platform",
+          "targetMode": "home",
+          "subjectKinds": [
+            "human"
+          ],
+          "resourceKey": "admin"
+        },
+        {
+          "scope": "magicdatahub.bridge.gateway.connect",
+          "audience": "api://magicdatahub",
+          "privilegeModule": "/modules/datahub",
+          "privilegePath": "/datahub/internal/mqtt/bridge",
+          "privilegeValue": 2,
+          "scene": "operations",
+          "namespaceMode": "platform",
+          "targetMode": "home",
+          "subjectKinds": [
+            "service"
+          ],
+          "resourceKey": "gateway-bridge"
+        }
+      ]
+    }
+  ]
+}

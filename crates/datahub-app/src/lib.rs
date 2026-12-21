@@ -8,6 +8,8 @@ use modorch::{
 use serde::Serialize;
 use std::{io::Write, net::SocketAddr, time::Duration};
 
+pub mod cas_auth;
+
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 pub type Result<T> = std::result::Result<T, Error>;
 pub fn invalid(message: &'static str) -> Error {

@@ -1,0 +1,18 @@
+[mqtt.core]
+enabled = true
+protocols = ["3.1.1", "5.0"]
+listener = "0.0.0.0:1883"
+max_connections = 128
+max_sessions = 256
+
+[mqtt.security]
+anonymous_access = false
+
+[mqtt.auth]
+enabled = true
+component = "platform-mqtt-auth"
+
+[mqtt.websocket]
+enabled = true
+path = "/mqtt"
+listener = "0.0.0.0:8083"

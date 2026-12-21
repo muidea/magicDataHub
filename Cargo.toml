@@ -23,10 +23,12 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-uti
 tokio-util = { version = "0.7", features = ["rt"] }
 axum = "0.8"
 async-trait = "0.1"
+base64 = "0.22"
 bytes = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+ring = "0.17"
 sha2 = "0.10"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -1,0 +1,52 @@
+{
+  "apiVersion": "magic.application/v1",
+  "applicationRef": {
+    "uuid": "4f8a2c1d9e7b4a50b6c3d2e1f0a98765",
+    "name": "magicDataHub"
+  },
+  "releaseRef": {
+    "application": "magicDataHub",
+    "version": "0.2.1"
+  },
+  "runtime": {
+    "application": {
+      "pkgPrefix": "datahub",
+      "icon": "assets/icon.png",
+      "catalog": "data",
+      "description": "Multi-tenant federated SQL engine and MQTT broker",
+      "storageRequired": true
+    },
+    "listeners": [
+      {
+        "key": "http",
+        "protocol": "http",
+        "port": 8080,
+        "readyPath": "/health/ready"
+      },
+      {
+        "key": "mqtt-ws",
+        "protocol": "http",
+        "port": 8083,
+        "readyPath": "/mqtt"
+      }
+    ],
+    "directories": {
+      "config": "/var/app/config",
+      "data": "/var/app/data",
+      "log": "/var/app/log",
+      "temp": "/var/app/temp"
+    },
+    "configuration": {
+      "bindPort": "8080",
+      "endpointName": "magicDataHub",
+      "default": {
+        "namespace": "panel"
+      },
+      "oauth": {
+        "issuer": "https://panel.local.vpc",
+        "resourceAudience": "api://magicdatahub",
+        "gatewayAudience": "api://magicrunner"
+      }
+    }
+  }
+}

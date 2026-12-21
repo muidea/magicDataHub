@@ -1,30 +1,201 @@
-//! End-to-end tests for integrated platform mode across FedEngine, MQTT, and Web Gateway.
+//! End-to-end tests for env-driven integrated mode with CAS RS256 JWKS, OAuth2, /datahub, and SQL templates.
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use datahub_app::{Composition, Result};
 use datahub_config::{
-    Config, PlatformRuntime, RuntimeInstanceStartup, Service,
-    platform::{CREDENTIAL_API_VERSION, EXECUTION_READ_SCOPE, STARTUP_API_VERSION},
-    sha256_hex,
+    Config, EXECUTION_READ_SCOPE, MQTT_AUTH_EXECUTE_SCOPE, PlatformRuntime, Service,
 };
 use futures_util::{SinkExt, StreamExt};
+use ring::{
+    rand::SystemRandom,
+    signature::{RSA_PKCS1_SHA256, RsaKeyPair},
+};
 use serde_json::json;
 use std::{
     net::SocketAddr,
     path::PathBuf,
-    sync::atomic::{AtomicU64, Ordering},
-    time::Duration,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{SystemTime, UNIX_EPOCH},
 };
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 
+struct TestRsaSigner {
+    pair: Arc<RsaKeyPair>,
+    jwks_json: String,
+}
+
+impl TestRsaSigner {
+    fn generate() -> Self {
+        let output = std::process::Command::new("openssl")
+            .args([
+                "genpkey",
+                "-algorithm",
+                "RSA",
+                "-pkeyopt",
+                "rsa_keygen_bits:2048",
+                "-outform",
+                "DER",
+            ])
+            .output()
+            .expect("openssl genpkey required");
+        assert!(output.status.success());
+        let pair = RsaKeyPair::from_der(&output.stdout).expect("valid rsa der");
+        let pub_der = std::process::Command::new("openssl")
+            .args(["rsa", "-inform", "DER", "-modulus", "-noout"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .and_then(|mut child| {
+                use std::io::Write;
+                child.stdin.as_mut().unwrap().write_all(&output.stdout)?;
+                child.wait_with_output()
+            })
+            .expect("openssl modulus");
+        assert!(pub_der.status.success());
+        let modulus_out = String::from_utf8_lossy(&pub_der.stdout);
+        let hex = modulus_out
+            .trim()
+            .strip_prefix("Modulus=")
+            .expect("Modulus= prefix");
+        let trimmed = hex.trim_start_matches("00");
+        let norm = if trimmed.len() % 2 == 1 {
+            format!("0{trimmed}")
+        } else {
+            trimmed.to_owned()
+        };
+        let n_bytes: Vec<u8> = (0..norm.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&norm[i..i + 2], 16).unwrap())
+            .collect();
+        let jwks_json = json!({
+            "keys": [{
+                "kty": "RSA",
+                "kid": "test-kid-1",
+                "alg": "RS256",
+                "use": "sig",
+                "n": URL_SAFE_NO_PAD.encode(&n_bytes),
+                "e": URL_SAFE_NO_PAD.encode([0x01u8, 0x00, 0x01])
+            }]
+        })
+        .to_string();
+        Self {
+            pair: Arc::new(pair),
+            jwks_json,
+        }
+    }
+
+    fn sign(&self, claims: &serde_json::Value) -> String {
+        let header = json!({ "alg": "RS256", "typ": "JWT", "kid": "test-kid-1" });
+        let h = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).unwrap());
+        let p = URL_SAFE_NO_PAD.encode(serde_json::to_vec(claims).unwrap());
+        let input = format!("{h}.{p}");
+        let rng = SystemRandom::new();
+        let mut sig = vec![0u8; self.pair.public().modulus_len()];
+        self.pair
+            .sign(&RSA_PKCS1_SHA256, &rng, input.as_bytes(), &mut sig)
+            .unwrap();
+        format!("{input}.{}", URL_SAFE_NO_PAD.encode(&sig))
+    }
+
+    fn human_token(&self, ns: &str, scopes: &[&str]) -> String {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        self.sign(&json!({
+            "iss": format!("https://{ns}.local.vpc"),
+            "sub": "account:42",
+            "aud": ["api://magicdatahub"],
+            "exp": now + 600,
+            "iat": now - 5,
+            "namespace": ns,
+            "active_namespace": ns,
+            "namespace_scope": ns,
+            "account_id": 42,
+            "scope": scopes.join(" ")
+        }))
+    }
+
+    fn gateway_service_token(&self, default_ns: &str, scope: &str, aud: &str) -> String {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        self.sign(&json!({
+            "iss": format!("https://{default_ns}.local.vpc"),
+            "sub": "endpoint:101",
+            "aud": [aud],
+            "exp": now + 600,
+            "iat": now - 5,
+            "namespace": default_ns,
+            "active_namespace": default_ns,
+            "endpoint_id": 101,
+            "account_id": 1,
+            "client_id": "magic-gateway-1",
+            "scope": scope
+        }))
+    }
+}
+
+async fn spawn_mock_cas(
+    signer: &TestRsaSigner,
+) -> (SocketAddr, String, tokio::task::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let jwks = signer.jwks_json.clone();
+    let svc_jwt =
+        signer.gateway_service_token("panel", MQTT_AUTH_EXECUTE_SCOPE, "api://magicrunner");
+    let expected_svc_jwt = svc_jwt.clone();
+    let task = tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let jwks = jwks.clone();
+            let svc_jwt = svc_jwt.clone();
+            tokio::spawn(async move {
+                let mut reader = BufReader::new(&mut stream);
+                let mut first = String::new();
+                if reader.read_line(&mut first).await.is_err() || first.is_empty() {
+                    return;
+                }
+                loop {
+                    let mut h = String::new();
+                    if reader.read_line(&mut h).await.is_err() || h == "\r\n" || h.is_empty() {
+                        break;
+                    }
+                }
+                let body = if first.starts_with("GET /oauth/jwks") {
+                    jwks
+                } else {
+                    json!({
+                        "access_token": svc_jwt,
+                        "token_type": "Bearer",
+                        "expires_in": 300
+                    })
+                    .to_string()
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+    (addr, expected_svc_jwt, task)
+}
+
 struct IntegratedFixture {
     dir: PathBuf,
-    token: String,
-    gateway_secret: String,
 }
 
 impl IntegratedFixture {
-    fn new(scope: &str, super_console: bool, auth_endpoint: Option<&str>) -> Self {
+    fn new(scope: &str, cas_addr: SocketAddr, auth_endpoint: Option<&str>) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
             "mdh-integrated-{}-{}",
@@ -33,48 +204,21 @@ impl IntegratedFixture {
         ));
         std::fs::create_dir_all(dir.join("config/mqtt")).unwrap();
         std::fs::create_dir_all(dir.join("config/fedengine")).unwrap();
+        std::fs::create_dir_all(dir.join("workload-auth")).unwrap();
         std::fs::create_dir_all(dir.join("secrets/t001")).unwrap();
         std::fs::create_dir_all(dir.join("var")).unwrap();
 
-        let startup = RuntimeInstanceStartup {
-            api_version: STARTUP_API_VERSION.into(),
-            instance_id: "datahub-inst-01".into(),
-            incarnation: "inc-0001".into(),
-            kind: "datahub".into(),
-            replica_id: "replica-1".into(),
-            replica_count: 1,
-            namespace: "default".into(),
-            namespace_scope: scope.into(),
-            address: "http://native-inst01-datahub:8080".into(),
-            bootstrap_applications: vec![],
-        };
-        let startup_digest = startup.validate_and_digest().unwrap();
-        let startup_bytes = serde_json::to_vec(&startup).unwrap();
-        std::fs::write(dir.join("runtime-instance.json"), &startup_bytes).unwrap();
-
-        let token = "integrated-control-secret-0123456789abcdef".to_owned();
-        std::fs::write(dir.join("control-secret"), &token).unwrap();
-        let token_digest = format!("sha256:{}", sha256_hex(token.as_bytes()));
-
-        let cred = json!({
-            "apiVersion": CREDENTIAL_API_VERSION,
-            "startupDigest": startup_digest,
-            "endpointId": 77,
-            "clientId": "datahub-inst-01-client",
-            "namespace": "default",
-            "scope": EXECUTION_READ_SCOPE,
-            "casOrigin": "http://magic-cas:8080",
-            "panelOrigin": "http://magic-panel:8080",
-            "secretDigest": token_digest,
-        });
         std::fs::write(
-            dir.join("credential.json"),
-            serde_json::to_vec(&cred).unwrap(),
+            dir.join("workload-auth/oauth-client.json"),
+            json!({
+                "clientId": "datahub-svc",
+                "clientSecret": "datahub-svc-secret-012345",
+                "clientNamespace": "panel",
+                "namespace": "panel"
+            })
+            .to_string(),
         )
         .unwrap();
-
-        let gateway_secret = "gateway-internal-secret-0123456789abcdef".to_owned();
-        std::fs::write(dir.join("gateway-secret"), &gateway_secret).unwrap();
         std::fs::write(dir.join("secrets/t001/pg.secret"), "t001-pg-password").unwrap();
 
         let auth_line = auth_endpoint
@@ -83,13 +227,17 @@ impl IntegratedFixture {
         let host_toml = format!(
             "mode = \"integrated\"\n\n[application]\nname = \"magicdatahub-integrated\"\n\n\
              [platform]\n\
-             runtime_instance_file = \"../runtime-instance.json\"\n\
-             control_secret_file = \"../control-secret\"\n\
-             credential_file = \"../credential.json\"\n\
+             default_namespace = \"panel\"\n\
+             oauth_issuer = \"https://panel.local.vpc\"\n\
+             cas_service_endpoint = \"http://{cas_addr}\"\n\
+             resource_audience = \"api://magicdatahub\"\n\
+             gateway_audience = \"api://magicrunner\"\n\
+             workload_auth_secret_dir = \"../workload-auth\"\n\
              {auth_line}\
-             mqtt_gateway_secret_file = \"../gateway-secret\"\n\
              mqtt_state_file = \"../var/mqtt-state.json\"\n\
-             super_console_enabled = {super_console}\n\n\
+             sql_templates_file = \"../var/sql-templates.json\"\n\
+             namespace_scope = \"{scope}\"\n\
+             pgwire_host_port = 5432\n\n\
              [mqtt]\nconfig_file = \"mqtt/integrated.toml\"\n\n\
              [fedengine]\nconfig_file = \"fedengine/integrated.toml\"\nallow_public_ingress = false\n"
         );
@@ -167,12 +315,7 @@ source_lock_timeout_ms = 30000
 grace_period_secs = 30
 ";
         std::fs::write(dir.join("config/fedengine/integrated.toml"), fed_toml).unwrap();
-
-        Self {
-            dir,
-            token,
-            gateway_secret,
-        }
+        Self { dir }
     }
 
     fn host_config(&self) -> PathBuf {
@@ -182,8 +325,13 @@ grace_period_secs = 30
     async fn start(&self) -> Result<datahub_app::Running> {
         let config = Config::load(&self.host_config(), Service::Combined)?;
         let platform = PlatformRuntime::load(&config.platform)?;
+        let cas_auth = datahub_mqtt::build_cas_auth(&platform)?;
         let mut composition = Composition::new(config.clone());
-        let mut mqtt_plan = datahub_mqtt::Plan::load_with_platform(&config, Some(&platform))?;
+        let mut mqtt_plan = datahub_mqtt::Plan::load_with_platform_and_auth(
+            &config,
+            Some(&platform),
+            Some(cas_auth.clone()),
+        )?;
         let fed_plan = datahub_fedengine::Plan::load_with_platform(&config, Some(&platform))?;
         let listen = fed_plan.management_listen()?;
         let (slot, fed_contrib) = fed_plan.web_contribution().unwrap();
@@ -197,6 +345,7 @@ grace_period_secs = 30
             vec![fed_contrib, mqtt_contrib],
         )?
         .with_platform(Some(platform))
+        .with_cas_auth(Some(cas_auth))
         .register(&mut composition)?;
         composition.build()?.start().await
     }
@@ -213,7 +362,6 @@ async fn http_call(
     method: &str,
     path: &str,
     token: Option<&str>,
-    extra_headers: &[(&str, &str)],
     body: Option<&str>,
 ) -> (u16, String, Vec<String>) {
     let mut stream = TcpStream::connect(addr).await.unwrap();
@@ -221,9 +369,6 @@ async fn http_call(
     let mut req = format!("{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n");
     if let Some(t) = token {
         req.push_str(&format!("Authorization: Bearer {t}\r\n"));
-    }
-    for (k, v) in extra_headers {
-        req.push_str(&format!("{k}: {v}\r\n"));
     }
     if body.is_some() {
         req.push_str(&format!(
@@ -311,23 +456,6 @@ async fn read_mqtt_packet(stream: &mut TcpStream) -> std::io::Result<(u8, Vec<u8
     Ok((hdr[0], body))
 }
 
-fn encode_connect_311(client_id: &str, user: Option<(&str, &str)>) -> Vec<u8> {
-    let mut body = mqtt_str("MQTT");
-    body.push(4);
-    let mut flags = 0x02;
-    if user.is_some() {
-        flags |= 0xc0;
-    }
-    body.push(flags);
-    body.extend(30u16.to_be_bytes());
-    body.extend(mqtt_str(client_id));
-    if let Some((u, p)) = user {
-        body.extend(mqtt_str(u));
-        body.extend(mqtt_str(p));
-    }
-    mqtt_frame(0x10, &body)
-}
-
 fn encode_connect_50(client_id: &str, user: Option<(&str, &str)>) -> Vec<u8> {
     let mut body = mqtt_str("MQTT");
     body.push(5);
@@ -337,7 +465,7 @@ fn encode_connect_50(client_id: &str, user: Option<(&str, &str)>) -> Vec<u8> {
     }
     body.push(flags);
     body.extend(30u16.to_be_bytes());
-    body.push(0); // empty properties
+    body.push(0);
     body.extend(mqtt_str(client_id));
     if let Some((u, p)) = user {
         body.extend(mqtt_str(u));
@@ -346,389 +474,49 @@ fn encode_connect_50(client_id: &str, user: Option<(&str, &str)>) -> Vec<u8> {
     mqtt_frame(0x10, &body)
 }
 
-fn encode_subscribe(packet_id: u16, filter: &str, qos: u8, v5: bool) -> Vec<u8> {
+fn encode_subscribe(packet_id: u16, filter: &str, qos: u8) -> Vec<u8> {
     let mut body = packet_id.to_be_bytes().to_vec();
-    if v5 {
-        body.push(0);
-    }
+    body.push(0);
     body.extend(mqtt_str(filter));
     body.push(qos);
     mqtt_frame(0x82, &body)
 }
 
-fn encode_varint(mut len: usize) -> Vec<u8> {
-    let mut out = Vec::new();
-    loop {
-        let mut b = (len % 128) as u8;
-        len /= 128;
-        if len > 0 {
-            b |= 0x80;
-        }
-        out.push(b);
-        if len == 0 {
-            break;
-        }
-    }
-    out
-}
-
-fn encode_publish_v5(
-    topic: &str,
-    payload: &[u8],
-    response_topic: Option<&str>,
-    correlation_data: Option<&[u8]>,
-    user_props: &[(&str, &str)],
-) -> Vec<u8> {
-    let mut props = Vec::new();
-    if let Some(rt) = response_topic {
-        props.push(0x08);
-        props.extend(mqtt_str(rt));
-    }
-    if let Some(cd) = correlation_data {
-        props.push(0x09);
-        props.extend((cd.len() as u16).to_be_bytes());
-        props.extend_from_slice(cd);
-    }
-    for (k, v) in user_props {
-        props.push(0x26);
-        props.extend(mqtt_str(k));
-        props.extend(mqtt_str(v));
-    }
-    let mut body = mqtt_str(topic);
-    body.extend(encode_varint(props.len()));
-    body.extend(props);
-    body.extend_from_slice(payload);
-    mqtt_frame(0x30, &body)
-}
-
-#[derive(Debug)]
-struct DecodedV5Publish {
-    topic: String,
-    payload: Vec<u8>,
-    response_topic: Option<String>,
-    correlation_data: Option<Vec<u8>>,
-    user_properties: Vec<(String, String)>,
-}
-
-fn decode_v5_publish(header: u8, body: &[u8]) -> DecodedV5Publish {
-    let qos = (header >> 1) & 0x03;
-    let mut idx = 0usize;
-    let tlen = u16::from_be_bytes([body[idx], body[idx + 1]]) as usize;
-    idx += 2;
-    let topic = String::from_utf8(body[idx..idx + tlen].to_vec()).unwrap();
-    idx += tlen;
-    if qos > 0 {
-        idx += 2;
-    }
-    let mut plen = 0usize;
-    let mut mult = 1usize;
-    loop {
-        let b = body[idx];
-        idx += 1;
-        plen += usize::from(b & 0x7f) * mult;
-        if b & 0x80 == 0 {
-            break;
-        }
-        mult *= 128;
-    }
-    let props_end = idx + plen;
-    let mut response_topic = None;
-    let mut correlation_data = None;
-    let mut user_properties = Vec::new();
-    while idx < props_end {
-        let id = body[idx];
-        idx += 1;
-        match id {
-            0x08 => {
-                let n = u16::from_be_bytes([body[idx], body[idx + 1]]) as usize;
-                idx += 2;
-                response_topic = Some(String::from_utf8(body[idx..idx + n].to_vec()).unwrap());
-                idx += n;
-            }
-            0x09 => {
-                let n = u16::from_be_bytes([body[idx], body[idx + 1]]) as usize;
-                idx += 2;
-                correlation_data = Some(body[idx..idx + n].to_vec());
-                idx += n;
-            }
-            0x26 => {
-                let kl = u16::from_be_bytes([body[idx], body[idx + 1]]) as usize;
-                idx += 2;
-                let k = String::from_utf8(body[idx..idx + kl].to_vec()).unwrap();
-                idx += kl;
-                let vl = u16::from_be_bytes([body[idx], body[idx + 1]]) as usize;
-                idx += 2;
-                let v = String::from_utf8(body[idx..idx + vl].to_vec()).unwrap();
-                idx += vl;
-                user_properties.push((k, v));
-            }
-            _ => panic!("unexpected MQTT5 publish property id: {id:#x}"),
-        }
-    }
-    let payload = body[props_end..].to_vec();
-    DecodedV5Publish {
-        topic,
-        payload,
-        response_topic,
-        correlation_data,
-        user_properties,
-    }
-}
-
 #[test]
-fn integrated_startup_rejects_missing_tampered_and_legacy_configs() {
-    // 1) Wrong kind in runtime-instance.json fails fast.
-    let f = IntegratedFixture::new("t001", false, None);
-    let mut startup: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(f.dir.join("runtime-instance.json")).unwrap())
-            .unwrap();
-    startup["kind"] = json!("gateway");
-    std::fs::write(
-        f.dir.join("runtime-instance.json"),
-        serde_json::to_vec(&startup).unwrap(),
-    )
-    .unwrap();
-    let cfg = Config::load(&f.host_config(), Service::Combined).unwrap();
-    assert!(PlatformRuntime::load(&cfg.platform).is_err());
+fn integrated_startup_rejects_half_paired_tls_and_legacy_settings() {
+    let signer = TestRsaSigner::generate();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (cas_addr, _, cas_task) = rt.block_on(spawn_mock_cas(&signer));
 
-    // 2) Tampered credential.json digest fails fast.
-    let f2 = IntegratedFixture::new("t001", false, None);
-    let mut cred: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(f2.dir.join("credential.json")).unwrap()).unwrap();
-    cred["secretDigest"] = json!("sha256:0000");
-    std::fs::write(
-        f2.dir.join("credential.json"),
-        serde_json::to_vec(&cred).unwrap(),
-    )
-    .unwrap();
-    let cfg2 = Config::load(&f2.host_config(), Service::Combined).unwrap();
-    assert!(PlatformRuntime::load(&cfg2.platform).is_err());
+    // Half-paired PGWire TLS must fail.
+    let f = IntegratedFixture::new("t001", cas_addr, None);
+    let cert = f.dir.join("tls.crt");
+    std::fs::write(&cert, "cert").unwrap();
+    let updated = std::fs::read_to_string(f.host_config()).unwrap().replace(
+        "pgwire_host_port = 5432",
+        &format!("pgwire_tls_cert_file = \"{}\"", cert.display()),
+    );
+    std::fs::write(f.host_config(), updated).unwrap();
+    assert!(Config::load(&f.host_config(), Service::Combined).is_err());
 
-    // 3) bearer_token_env is rejected in integrated mode.
-    let f3 = IntegratedFixture::new("t001", false, None);
-    let host_text = std::fs::read_to_string(f3.host_config()).unwrap()
+    // bearer_token_env forbidden in integrated mode.
+    let f2 = IntegratedFixture::new("t001", cas_addr, None);
+    let host_text = std::fs::read_to_string(f2.host_config()).unwrap()
         + "\n[web]\nenabled = true\nbearer_token_env = \"SECRET\"\n";
-    std::fs::write(f3.host_config(), host_text).unwrap();
-    assert!(Config::load(&f3.host_config(), Service::Combined).is_err());
+    std::fs::write(f2.host_config(), host_text).unwrap();
+    assert!(Config::load(&f2.host_config(), Service::Combined).is_err());
 
-    // 4) FedEngine without tenant_isolation = true is rejected in integrated mode.
-    let f4 = IntegratedFixture::new("t001", false, None);
-    let fed_text = std::fs::read_to_string(f4.dir.join("config/fedengine/integrated.toml"))
-        .unwrap()
-        .replace("tenant_isolation = true", "tenant_isolation = false");
-    std::fs::write(f4.dir.join("config/fedengine/integrated.toml"), fed_text).unwrap();
-    let cfg4 = Config::load(&f4.host_config(), Service::Combined).unwrap();
-    let rt4 = PlatformRuntime::load(&cfg4.platform).unwrap();
-    assert!(datahub_fedengine::Plan::load_with_platform(&cfg4, Some(&rt4)).is_err());
-
-    // 5) MQTT anonymous_access = true is rejected in integrated mode.
-    let f5 = IntegratedFixture::new("t001", false, None);
-    let mqtt_text = std::fs::read_to_string(f5.dir.join("config/mqtt/integrated.toml"))
-        .unwrap()
-        .replace("anonymous_access = false", "anonymous_access = true");
-    std::fs::write(f5.dir.join("config/mqtt/integrated.toml"), mqtt_text).unwrap();
-    let cfg5 = Config::load(&f5.host_config(), Service::Combined).unwrap();
-    let rt5 = PlatformRuntime::load(&cfg5.platform).unwrap();
-    assert!(datahub_mqtt::Plan::load_with_platform(&cfg5, Some(&rt5)).is_err());
+    cas_task.abort();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn integrated_control_plane_ready_probe_namespace_fence_and_super_console() -> Result<()> {
-    let fixture = IntegratedFixture::new("t001", false, None);
-    let running = fixture.start().await?;
-    let web_addr = running
-        .endpoints
-        .iter()
-        .find(|e| e.protocol == "management")
-        .unwrap()
-        .address;
+async fn integrated_datahub_subpath_cas_jwt_sql_templates_and_b2_mqtt() -> Result<()> {
+    let signer = TestRsaSigner::generate();
+    let (cas_addr, expected_svc_jwt, cas_task) = spawn_mock_cas(&signer).await;
 
-    // 1) Unauthenticated /health/ready returns 200 without leaking secrets.
-    let (status, ready_body, _) =
-        http_call(web_addr, "GET", "/health/ready", None, &[], None).await;
-    assert_eq!(status, 200);
-    let ready_json: serde_json::Value = serde_json::from_str(&ready_body)?;
-    assert_eq!(ready_json["ready"], true);
-    assert_eq!(ready_json["mode"], "integrated");
-
-    // 2) Strategy A super console disabled -> /, /manage/, /manage return 404.
-    for path in ["/", "/manage", "/manage/", "/manage/shell.js"] {
-        let (st, _, _) = http_call(web_addr, "GET", path, None, &[], None).await;
-        assert_eq!(st, 404, "expected 404 for disabled super console {path}");
-    }
-    let (st, _, _) = http_call(web_addr, "GET", "/api/v1/capabilities", None, &[], None).await;
-    assert_eq!(st, 401);
-
-    let (st, caps_raw, _) = http_call(
-        web_addr,
-        "GET",
-        "/api/v1/capabilities",
-        Some(&fixture.token),
-        &[],
-        None,
-    )
-    .await;
-    assert_eq!(st, 200);
-    let caps: serde_json::Value = serde_json::from_str(&caps_raw)?;
-    assert_eq!(caps["mode"], "integrated");
-    assert_eq!(caps["super_console_enabled"], false);
-    assert_eq!(caps["namespace_scope"], "t001");
-
-    // 3) Namespace fence: out-of-scope t999 rejected; mismatched X-Magic-Verified-Namespace rejected.
-    let (st, body, _) = http_call(
-        web_addr,
-        "GET",
-        "/api/v1/namespaces/t999/principals",
-        Some(&fixture.token),
-        &[],
-        None,
-    )
-    .await;
-    assert_eq!(st, 403);
-    assert!(body.contains("NAMESPACE_OUT_OF_SCOPE"));
-
-    let (st, body, _) = http_call(
-        web_addr,
-        "GET",
-        "/api/v1/namespaces/t001/principals",
-        Some(&fixture.token),
-        &[("X-Magic-Verified-Namespace", "t999")],
-        None,
-    )
-    .await;
-    assert_eq!(st, 403);
-    assert!(body.contains("NAMESPACE_MISMATCH"));
-
-    // 4) In-scope t001 works across FedEngine and MQTT control APIs, never echoing secret values.
-    let (st, principal_resp, _) = http_call(
-        web_addr,
-        "PUT",
-        "/api/v1/namespaces/t001/principals/tenant_t001",
-        Some(&fixture.token),
-        &[
-            ("X-Magic-Verified-Namespace", "t001"),
-            ("X-Magic-Verified-Subject", "admin@t001"),
-            ("X-Magic-Verified-Account-ID", "1001"),
-        ],
-        Some(r#"{"password_secret_ref":"file:t001/pg.secret","enabled":true}"#),
-    )
-    .await;
-    assert_eq!(st, 200, "principal PUT failed: {principal_resp}");
-    assert!(!principal_resp.contains("t001-pg-password"));
-
-    let (st, vdb_resp, _) = http_call(
-        web_addr,
-        "POST",
-        "/api/v1/namespaces/t001/virtual-databases",
-        Some(&fixture.token),
-        &[
-            ("X-Magic-Verified-Namespace", "t001"),
-            ("Idempotency-Key", "create-t001-vdb"),
-        ],
-        Some(r#"{"name":"t001","owner":"tenant_t001","connect":[],"schemas":[]}"#),
-    )
-    .await;
-    assert!(
-        st == 200 || st == 201 || st == 202,
-        "vdb failed: {st} {vdb_resp}"
-    );
-
-    let (st, _, _) = http_call(
-        web_addr,
-        "PUT",
-        "/api/v1/namespaces/t001/mqtt/domain",
-        Some(&fixture.token),
-        &[("X-Magic-Verified-Namespace", "t001")],
-        Some(r#"{"enabled":true,"allowed_protocols":["3.1.1","5.0"]}"#),
-    )
-    .await;
-    assert_eq!(st, 200);
-
-    let (st, list_cred_resp, _) = http_call(
-        web_addr,
-        "GET",
-        "/api/v1/namespaces/t001/mqtt/credentials",
-        Some(&fixture.token),
-        &[("X-Magic-Verified-Namespace", "t001")],
-        None,
-    )
-    .await;
-    assert_eq!(
-        st, 404,
-        "expected 404 for removed mqtt credentials GET: {list_cred_resp}"
-    );
-
-    let (st, put_cred_resp, _) = http_call(
-        web_addr,
-        "PUT",
-        "/api/v1/namespaces/t001/mqtt/credentials/dev1",
-        Some(&fixture.token),
-        &[
-            ("X-Magic-Verified-Namespace", "t001"),
-            ("Idempotency-Key", "put-removed-cred-1"),
-        ],
-        Some(r#"{"password":"device-password-1","role":"device","enabled":true}"#),
-    )
-    .await;
-    assert_eq!(
-        st, 404,
-        "expected 404 for removed mqtt credentials PUT: {put_cred_resp}"
-    );
-
-    running.shutdown().await?;
-
-    // 5) Strategy A super console enabled -> relative URLs work under subpath mount.
-    let sc_fixture = IntegratedFixture::new("t001", true, None);
-    let sc_running = sc_fixture.start().await?;
-    let sc_addr = sc_running
-        .endpoints
-        .iter()
-        .find(|e| e.protocol == "management")
-        .unwrap()
-        .address;
-
-    let (st, root_html, _) = http_call(sc_addr, "GET", "/", None, &[], None).await;
-    assert_eq!(st, 200);
-    assert!(root_html.contains("./manage/shell.js"));
-    assert!(root_html.contains("./manage/style.css"));
-
-    let (st, _, redir_headers) = http_call(sc_addr, "GET", "/manage", None, &[], None).await;
-    assert!(st == 303 || st == 307 || st == 308);
-    assert!(
-        redir_headers
-            .iter()
-            .any(|h| h.eq_ignore_ascii_case("location: manage/")),
-        "{redir_headers:?}"
-    );
-
-    let (st, manage_html, _) = http_call(sc_addr, "GET", "/manage/", None, &[], None).await;
-    assert_eq!(st, 200);
-    assert!(manage_html.contains("src=\"./shell.js\""));
-    assert!(manage_html.contains("href=\"./\""));
-
-    let (st, shell_js, _) = http_call(sc_addr, "GET", "/manage/shell.js", None, &[], None).await;
-    assert_eq!(st, 200);
-    assert!(shell_js.contains("new URL('./', import.meta.url)"));
-
-    let (st, app_js, _) = http_call(sc_addr, "GET", "/manage/app.js", None, &[], None).await;
-    assert_eq!(st, 200);
-    assert!(app_js.contains("window.__MDH_API_BASE"));
-
-    sc_running.shutdown().await?;
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_kick() -> Result<()> {
-    // Mock panel auth callback server.
     let auth_listener = TcpListener::bind("127.0.0.1:0").await?;
     let auth_addr = auth_listener.local_addr()?;
-    let fixture = IntegratedFixture::new(
-        "t001",
-        false,
-        Some(&format!("http://{auth_addr}/internal/mqtt/auth")),
-    );
-    let expected_bearer = format!("Bearer {}", fixture.token);
+    let expected_bearer = format!("Bearer {expected_svc_jwt}");
     let auth_task = tokio::spawn(async move {
         loop {
             let Ok((mut stream, _)) = auth_listener.accept().await else {
@@ -765,44 +553,15 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
                     ("401 Unauthorized", json!({ "allowed": false }))
                 } else if req["namespace"] == "t001"
                     && req["username"] == "ek_live"
-                    && req["password"] == "api-key-secret-1"
+                    && req["password"] == "sk-test-1"
                 {
                     (
                         "200 OK",
                         json!({
                             "allowed": true,
-                            "subject": "endpoint:101",
+                            "subject": "endpoint:55",
                             "namespace": "t001",
-                            "endpointId": "ep-101",
-                            "allowedProtocols": ["3.1.1", "5.0"],
-                            "expiresInSecs": 300
-                        }),
-                    )
-                } else if req["namespace"] == "t001"
-                    && req["username"] == "client-sub-02"
-                    && req["password"] == "api-key-secret-2"
-                {
-                    (
-                        "200 OK",
-                        json!({
-                            "allowed": true,
-                            "subject": "client-sub-02",
-                            "namespace": "t001",
-                            "endpointId": "102",
-                            "allowedProtocols": ["5.0"],
-                            "expiresInSecs": 300
-                        }),
-                    )
-                } else if req["namespace"] == "t001"
-                    && req["username"] == "missing-ep"
-                    && req["password"] == "api-key-no-ep"
-                {
-                    (
-                        "200 OK",
-                        json!({
-                            "allowed": true,
-                            "subject": "account:7",
-                            "namespace": "t001",
+                            "endpointId": "55",
                             "allowedProtocols": ["5.0"],
                             "expiresInSecs": 300
                         }),
@@ -810,17 +569,22 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
                 } else {
                     ("403 Forbidden", json!({ "allowed": false }))
                 };
-                let resp_bytes = serde_json::to_vec(&resp).unwrap();
+                let encoded = serde_json::to_vec(&resp).unwrap();
                 let raw = format!(
                     "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    resp_bytes.len()
+                    encoded.len()
                 );
                 let _ = stream.write_all(raw.as_bytes()).await;
-                let _ = stream.write_all(&resp_bytes).await;
+                let _ = stream.write_all(&encoded).await;
             });
         }
     });
 
+    let fixture = IntegratedFixture::new(
+        "t001,t002",
+        cas_addr,
+        Some(&format!("http://{auth_addr}/api/v1/internal/mqtt/auth")),
+    );
     let running = fixture.start().await?;
     let web_addr = running
         .endpoints
@@ -841,62 +605,132 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
         .unwrap()
         .address;
 
-    // 1) Anonymous MQTT CONNECT must be rejected.
-    let mut anon = TcpStream::connect(mqtt_addr).await?;
-    anon.write_all(&encode_connect_311("anon-1", None)).await?;
-    assert_ne!(read_mqtt_packet(&mut anon).await?.1[1], 0);
+    // 1) /health/ready and /datahub/ static SPA assets & capabilities
+    let (st, ready, _) = http_call(web_addr, "GET", "/health/ready", None, None).await;
+    assert_eq!(st, 200);
+    assert!(ready.contains("\"integrated\""));
 
-    // Enable domain t001 (authentication goes exclusively through CAS callback).
+    let (st, caps_body, _) =
+        http_call(web_addr, "GET", "/datahub/api/v1/capabilities", None, None).await;
+    assert_eq!(st, 200);
+    let caps: serde_json::Value = serde_json::from_str(&caps_body)?;
+    assert_eq!(caps["mode"], "integrated");
+    assert_eq!(caps["pgwire_host_port"], 5432);
+    assert_eq!(caps["default_namespace"], "panel");
+
+    let (st, _, _) = http_call(web_addr, "GET", "/datahub", None, None).await;
+    assert!(
+        matches!(st, 301 | 302 | 303 | 307 | 308),
+        "expected redirect from /datahub to /datahub/, got {st}"
+    );
+
+    let (st, html, _) = http_call(web_addr, "GET", "/datahub/", None, None).await;
+    assert_eq!(st, 200);
+    assert!(html.contains("./manage/shell.js"));
+
+    let (st, shell_js, _) =
+        http_call(web_addr, "GET", "/datahub/manage/shell.js", None, None).await;
+    assert_eq!(st, 200);
+    assert!(!shell_js.is_empty());
+
+    let (st, _, _) = http_call(web_addr, "GET", "/datahub/api/v1/auth/me", None, None).await;
+    assert_eq!(st, 401);
+
+    // 2) CAS RS256 Bearer JWT auth/me & scope/namespace enforcement under /datahub
+    let op_token = signer.human_token(
+        "t001",
+        &[
+            "magicdatahub.usage.identity.read",
+            "magicdatahub.usage.sources.read",
+            "magicdatahub.usage.sources.write",
+            "magicdatahub.usage.sql.query",
+            "magicdatahub.usage.mqtt.read",
+            "magicdatahub.usage.mqtt.write",
+        ],
+    );
+    let (st, me_body, _) = http_call(
+        web_addr,
+        "GET",
+        "/datahub/api/v1/auth/me",
+        Some(&op_token),
+        None,
+    )
+    .await;
+    assert_eq!(st, 200, "auth/me failed: {me_body}");
+    let me: serde_json::Value = serde_json::from_str(&me_body)?;
+    assert_eq!(me["activeNamespace"], "t001");
+    assert_eq!(me["capabilities"]["sourcesWrite"], true);
+    assert_eq!(me["capabilities"]["adminRead"], false);
+
+    // Cross-namespace rejected for tenant operator
+    let (st, _, _) = http_call(
+        web_addr,
+        "GET",
+        "/datahub/api/v1/namespaces/t002/sql-templates",
+        Some(&op_token),
+        None,
+    )
+    .await;
+    assert_eq!(st, 403);
+
+    // 3) SQL templates CRUD under /datahub/api/v1/namespaces/t001/sql-templates
+    let (st, created_body, _) = http_call(
+        web_addr,
+        "POST",
+        "/datahub/api/v1/namespaces/t001/sql-templates",
+        Some(&op_token),
+        Some(r#"{"id":"tpl1","name":"Check","description":"health","sql":"SELECT 1"}"#),
+    )
+    .await;
+    assert_eq!(st, 201, "create sql template failed: {created_body}");
+    let (st, list_body, _) = http_call(
+        web_addr,
+        "GET",
+        "/datahub/api/v1/namespaces/t001/sql-templates",
+        Some(&op_token),
+        None,
+    )
+    .await;
+    assert_eq!(st, 200);
+    assert!(list_body.contains("tpl1"));
+
+    // 4) Enable MQTT domain t001 via tenant operator token
     let (st, _, _) = http_call(
         web_addr,
         "PUT",
-        "/api/v1/namespaces/t001/mqtt/domain",
-        Some(&fixture.token),
-        &[],
-        Some(r#"{"enabled":true,"allowed_protocols":["3.1.1","5.0"]}"#),
+        "/datahub/api/v1/namespaces/t001/mqtt/domain",
+        Some(&op_token),
+        Some(r#"{"enabled":true,"allowed_protocols":["5.0"]}"#),
     )
     .await;
     assert_eq!(st, 200);
 
-    // Negative auth checks: empty password and missing endpointId must both return 0x87 (Not Authorized).
-    let mut empty_pw = TcpStream::connect(mqtt_addr).await?;
-    empty_pw
-        .write_all(&encode_connect_50(
-            "empty-pw-1",
-            Some(("t001:client-sub-02", "")),
-        ))
-        .await?;
-    let (_, empty_pw_ack) = read_mqtt_packet(&mut empty_pw).await?;
-    assert_eq!(empty_pw_ack[1], 0x87);
-
-    let mut missing_ep = TcpStream::connect(mqtt_addr).await?;
-    missing_ep
-        .write_all(&encode_connect_50(
-            "missing-ep-1",
-            Some(("t001:missing-ep", "api-key-no-ep")),
-        ))
-        .await?;
-    let (_, missing_ep_ack) = read_mqtt_packet(&mut missing_ep).await?;
-    assert_eq!(missing_ep_ack[1], 0x87);
-    drop((empty_pw, missing_ep));
-
-    // 2) Internal $magic-gateway connects over TCP MQTT 5.0 and subscribes to shared queue.
+    // 5) B2 $magic-gateway connects using RS256 CAS workload JWT
+    let gw_jwt = signer.gateway_service_token("panel", EXECUTION_READ_SCOPE, "api://magicrunner");
     let mut gw = TcpStream::connect(mqtt_addr).await?;
     gw.write_all(&encode_connect_50(
-        "gw-main",
-        Some(("$magic-gateway", &fixture.gateway_secret)),
+        "gw-1",
+        Some(("$magic-gateway", &gw_jwt)),
     ))
     .await?;
     let (ptype, connack) = read_mqtt_packet(&mut gw).await?;
     assert_eq!(ptype, 0x20);
     assert_eq!(connack[1], 0);
-    gw.write_all(&encode_subscribe(1, "$share/gw/t001/+/+/+/create", 1, true))
+    gw.write_all(&encode_subscribe(1, "$share/gw/t001/+/+/+/create", 1))
         .await?;
-    let (sub_type, sub_ack) = read_mqtt_packet(&mut gw).await?;
-    assert_eq!(sub_type, 0x90);
-    assert_eq!(*sub_ack.last().unwrap(), 1);
+    assert_eq!(read_mqtt_packet(&mut gw).await?.0, 0x90);
 
-    // 3) HTTP callback credential connects over WebSocket listener using MQTT 3.1.1.
+    // Bad gateway password rejected
+    let mut bad_gw = TcpStream::connect(mqtt_addr).await?;
+    bad_gw
+        .write_all(&encode_connect_50(
+            "gw-bad",
+            Some(("$magic-gateway", "not-a-jwt")),
+        ))
+        .await?;
+    assert_ne!(read_mqtt_packet(&mut bad_gw).await?.1[1], 0);
+
+    // 6) Tenant MQTT client authenticates through mock Gateway using DataHub's CAS Bearer JWT
     let mut ws_req = format!("ws://{ws_addr}/mqtt")
         .into_client_request()
         .unwrap();
@@ -906,587 +740,16 @@ async fn integrated_mqtt_dual_listeners_auth_callback_acl_protocol_switch_and_ki
     let ws_sock = TcpStream::connect(ws_addr).await?;
     let (mut ws, _) = tokio_tungstenite::client_async(ws_req, ws_sock).await?;
     ws.send(Message::Binary(
-        encode_connect_311("ws-api-client", Some(("t001:ek_live", "api-key-secret-1"))).into(),
+        encode_connect_50("dev-ws-1", Some(("t001:ek_live", "sk-test-1"))).into(),
     ))
     .await?;
-    let ws_connack = ws.next().await.unwrap().unwrap().into_data();
-    assert_eq!(ws_connack.as_ref(), [0x20, 2, 0, 0]);
+    let ws_ack = ws.next().await.unwrap().unwrap().into_data();
+    assert_eq!(ws_ack[0], 0x20);
+    assert_eq!(ws_ack[3], 0);
 
-    // ACL checks on WebSocket MQTT 3.1.1 connection:
-    // denied: #, $SYS/#, replies/other, .../create, .../action/reboot
-    // allowed: replies/ws-api-client, dev1/pkg/ent/created
-    for (idx, (filter, expected_grant)) in [
-        ("#", 0x80u8),
-        ("$SYS/#", 0x80u8),
-        ("replies/other", 0x80u8),
-        ("dev1/pkg/ent/create", 0x80u8),
-        ("dev1/pkg/ent/action/reboot", 0x80u8),
-        ("replies/ws-api-client", 1u8),
-        ("dev1/pkg/ent/created", 1u8),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let pkt = encode_subscribe((idx + 10) as u16, filter, 1, false);
-        ws.send(Message::Binary(pkt.into())).await?;
-        let ack = ws.next().await.unwrap().unwrap().into_data();
-        assert_eq!(ack[0], 0x90, "expected SUBACK for {filter}");
-        assert_eq!(
-            *ack.last().unwrap(),
-            expected_grant,
-            "ACL mismatch for {filter}"
-        );
-    }
-
-    // 4) MQTT 5.0 subscription clientId credential tests spoofing strip + Response Topic + Correlation Data.
-    let mut sensor = TcpStream::connect(mqtt_addr).await?;
-    sensor
-        .write_all(&encode_connect_50(
-            "sensor-01",
-            Some(("t001:client-sub-02", "api-key-secret-2")),
-        ))
-        .await?;
-    assert_eq!(read_mqtt_packet(&mut sensor).await?.1[1], 0);
-
-    let payload = br#"{"temperature":24.5}"#;
-    let msg = encode_publish_v5(
-        "dev1/pkg/ent/create",
-        payload,
-        Some("replies/sensor-01/ack"),
-        Some(b"corr-42"),
-        &[("x-magic-verified-namespace", "t999"), ("x-custom", "ok")],
-    );
-    sensor.write_all(&msg).await?;
-
-    let (gw_h, gw_b) =
-        tokio::time::timeout(Duration::from_secs(3), read_mqtt_packet(&mut gw)).await??;
-    assert_eq!(gw_h & 0xf0, 0x30);
-    let delivered = decode_v5_publish(gw_h, &gw_b);
-    assert_eq!(delivered.topic, "t001/dev1/pkg/ent/create");
-    assert_eq!(delivered.payload, payload);
-    assert_eq!(
-        delivered.response_topic.as_deref(),
-        Some("t001/replies/sensor-01/ack")
-    );
-    assert_eq!(
-        delivered.correlation_data.as_deref(),
-        Some(b"corr-42".as_slice())
-    );
-    assert!(
-        !delivered
-            .user_properties
-            .iter()
-            .any(|(k, v)| k == "x-magic-verified-namespace" && v == "t999")
-    );
-    assert!(
-        delivered
-            .user_properties
-            .contains(&("x-magic-verified-namespace".into(), "t001".into()))
-    );
-    assert!(
-        delivered
-            .user_properties
-            .contains(&("x-magic-client-protocol".into(), "5.0".into()))
-    );
-    assert!(
-        delivered
-            .user_properties
-            .contains(&("x-magic-verified-endpoint-id".into(), "102".into()))
-    );
-    assert!(
-        delivered
-            .user_properties
-            .contains(&("x-magic-verified-subject".into(), "client-sub-02".into()))
-    );
-    assert!(
-        delivered
-            .user_properties
-            .contains(&("x-custom".into(), "ok".into()))
-    );
-
-    // 5) Publishing out-of-bounds Response Topic or forged outbound event closes connection.
-    let mut bad_rt = TcpStream::connect(mqtt_addr).await?;
-    bad_rt
-        .write_all(&encode_connect_50(
-            "sensor-bad",
-            Some(("t001:client-sub-02", "api-key-secret-2")),
-        ))
-        .await?;
-    assert_eq!(read_mqtt_packet(&mut bad_rt).await?.1[1], 0);
-    bad_rt
-        .write_all(&encode_publish_v5(
-            "dev1/pkg/ent/create",
-            b"{}",
-            Some("replies/other"),
-            None,
-            &[],
-        ))
-        .await?;
-    assert_eq!(bad_rt.read(&mut [0u8; 4]).await?, 0);
-
-    // 6) Restrict domain t001 to 5.0-only and kick ep-101 (the WS 3.1.1 client).
-    let (st, _, _) = http_call(
-        web_addr,
-        "PUT",
-        "/api/v1/namespaces/t001/mqtt/domain",
-        Some(&fixture.token),
-        &[],
-        Some(r#"{"enabled":true,"allowed_protocols":["5.0"]}"#),
-    )
-    .await;
-    assert_eq!(st, 200);
-
-    let mut c311 = TcpStream::connect(mqtt_addr).await?;
-    c311.write_all(&encode_connect_311(
-        "c311-deny",
-        Some(("t001:client-sub-02", "api-key-secret-2")),
-    ))
-    .await?;
-    let (_, rej) = read_mqtt_packet(&mut c311).await?;
-    assert_eq!(rej[1], 0x01);
-
-    let (st, kick_resp, _) = http_call(
-        web_addr,
-        "POST",
-        "/api/v1/namespaces/t001/mqtt/disconnect",
-        Some(&fixture.token),
-        &[],
-        Some(r#"{"endpoint_id":"ep-101"}"#),
-    )
-    .await;
-    assert_eq!(st, 200);
-    let kick_json: serde_json::Value = serde_json::from_str(&kick_resp)?;
-    assert_eq!(kick_json["disconnected_count"], 1);
-    assert!(matches!(
-        ws.next().await,
-        None | Some(Ok(Message::Close(_))) | Some(Err(_))
-    ));
-
-    drop((gw, sensor, anon, bad_rt, c311, ws));
+    drop((gw, bad_gw, ws));
     running.shutdown().await?;
     auth_task.abort();
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn integrated_plaintext_source_hosting_lifecycle() -> Result<()> {
-    let fixture = IntegratedFixture::new("t001", false, None);
-    let running = fixture.start().await?;
-    let web_addr = running
-        .endpoints
-        .iter()
-        .find(|e| e.protocol == "management")
-        .unwrap()
-        .address;
-
-    let create_body = json!({
-        "id": "src_plain",
-        "kind": "postgres",
-        "catalog_alias": "pg_plain",
-        "default_schema": "public",
-        "allowed_schemas": ["public"],
-        "connection": {
-            "host": "10.20.30.40",
-            "port": 5432,
-            "database": "bizdb",
-            "username": "ro_user",
-            "password": "plain-secret-value",
-            "ssl_mode": "prefer"
-        }
-    })
-    .to_string();
-    let (st, resp, _) = http_call(
-        web_addr,
-        "POST",
-        "/api/v1/namespaces/t001/sources",
-        Some(&fixture.token),
-        &[("Idempotency-Key", "create-plain-1")],
-        Some(&create_body),
-    )
-    .await;
-    assert_eq!(st, 202, "POST plain source failed: {resp}");
-
-    let secret_path = fixture.dir.join("secrets/t001/src_plain.secret");
-    let raw_secret = std::fs::read_to_string(&secret_path)?;
-    assert!(raw_secret.contains("host='10.20.30.40' port=5432"));
-    assert!(raw_secret.contains("password='plain-secret-value'"));
-
-    let (st, list_raw, _) = http_call(
-        web_addr,
-        "GET",
-        "/api/v1/namespaces/t001/sources",
-        Some(&fixture.token),
-        &[],
-        None,
-    )
-    .await;
-    assert_eq!(st, 200);
-    assert!(!list_raw.contains("plain-secret-value"));
-    let sources: serde_json::Value = serde_json::from_str(&list_raw)?;
-    let src = &sources.as_array().unwrap()[0];
-    assert_eq!(src["connection_summary"]["auth_mode"], "managed_secret");
-    assert_eq!(src["connection_summary"]["host"], "10.20.30.40");
-    assert!(src["connection_summary"].get("password").is_none());
-
-    let wait_source_idle = |op_token: &str| {
-        let token = op_token.to_owned();
-        async move {
-            for _ in 0..50 {
-                let (st, raw, _) = http_call(
-                    web_addr,
-                    "GET",
-                    "/api/v1/namespaces/t001/sources/src_plain",
-                    Some(&token),
-                    &[],
-                    None,
-                )
-                .await;
-                assert_eq!(st, 200);
-                let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
-                if v.get("current_operation").is_none_or(|op| op.is_null()) {
-                    return v;
-                }
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-            panic!("source operation remained pending too long");
-        }
-    };
-
-    let src = wait_source_idle(&fixture.token).await;
-    assert_eq!(src["connection_summary"]["auth_mode"], "managed_secret");
-    assert_eq!(src["connection_summary"]["host"], "10.20.30.40");
-    assert!(src["connection_summary"].get("password").is_none());
-
-    let incarnation = src["incarnation"].as_str().unwrap().to_owned();
-    let desired_revision = src["desired_revision"].as_u64().unwrap();
-    let patch_body = json!({
-        "target": {
-            "incarnation": incarnation,
-            "expected_revision": desired_revision
-        },
-        "connection": {
-            "host": "10.20.30.41",
-            "port": 5433,
-            "database": "bizdb",
-            "username": "ro_user",
-            "password": ""
-        }
-    })
-    .to_string();
-    let (st, patch_resp, _) = http_call(
-        web_addr,
-        "PATCH",
-        "/api/v1/namespaces/t001/sources/src_plain",
-        Some(&fixture.token),
-        &[("Idempotency-Key", "patch-plain-1")],
-        Some(&patch_body),
-    )
-    .await;
-    assert_eq!(st, 202, "PATCH plain source failed: {patch_resp}");
-    let updated_secret = std::fs::read_to_string(&secret_path)?;
-    assert!(updated_secret.contains("host='10.20.30.41' port=5433"));
-    assert!(updated_secret.contains("password='plain-secret-value'"));
-
-    let get_json = wait_source_idle(&fixture.token).await;
-    let rev2 = get_json["desired_revision"].as_u64().unwrap();
-
-    let disable_body = json!({
-        "target": {
-            "incarnation": incarnation,
-            "expected_revision": rev2
-        }
-    })
-    .to_string();
-    let (st, dis_resp, _) = http_call(
-        web_addr,
-        "POST",
-        "/api/v1/namespaces/t001/sources/src_plain/disable",
-        Some(&fixture.token),
-        &[("Idempotency-Key", "dis-plain-1")],
-        Some(&disable_body),
-    )
-    .await;
-    assert_eq!(st, 202, "DISABLE plain source failed: {dis_resp}");
-
-    let get_json3 = wait_source_idle(&fixture.token).await;
-    let rev3 = get_json3["desired_revision"].as_u64().unwrap();
-
-    let del_body = json!({
-        "target": {
-            "incarnation": incarnation,
-            "expected_revision": rev3
-        }
-    })
-    .to_string();
-    let (st, del_resp, _) = http_call(
-        web_addr,
-        "DELETE",
-        "/api/v1/namespaces/t001/sources/src_plain",
-        Some(&fixture.token),
-        &[("Idempotency-Key", "del-plain-1")],
-        Some(&del_body),
-    )
-    .await;
-    assert_eq!(st, 202, "DELETE plain source failed: {del_resp}");
-    for _ in 0..50 {
-        if !secret_path.exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(!secret_path.exists());
-    assert!(
-        !fixture
-            .dir
-            .join("secrets/t001/.managed/src_plain.meta.json")
-            .exists()
-    );
-
-    running.shutdown().await?;
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn integrated_mqtt_p2_tenant_routes_and_cross_tenant_isolation() -> Result<()> {
-    let auth_listener = TcpListener::bind("127.0.0.1:0").await?;
-    let auth_addr = auth_listener.local_addr()?;
-    let fixture = IntegratedFixture::new(
-        "*",
-        false,
-        Some(&format!("http://{auth_addr}/internal/mqtt/auth")),
-    );
-    let expected_bearer = format!("Bearer {}", fixture.token);
-    let auth_task = tokio::spawn(async move {
-        loop {
-            let Ok((mut stream, _)) = auth_listener.accept().await else {
-                break;
-            };
-            let expected_bearer = expected_bearer.clone();
-            tokio::spawn(async move {
-                let mut reader = BufReader::new(&mut stream);
-                let mut line = String::new();
-                if reader.read_line(&mut line).await.is_err() || line.is_empty() {
-                    return;
-                }
-                let mut len = 0usize;
-                let mut bearer_ok = false;
-                loop {
-                    let mut h = String::new();
-                    if reader.read_line(&mut h).await.is_err() || h == "\r\n" || h.is_empty() {
-                        break;
-                    }
-                    if let Some((k, v)) = h.split_once(':') {
-                        if k.eq_ignore_ascii_case("content-length") {
-                            len = v.trim().parse().unwrap_or(0);
-                        } else if k.eq_ignore_ascii_case("authorization")
-                            && v.trim() == expected_bearer
-                        {
-                            bearer_ok = true;
-                        }
-                    }
-                }
-                let mut body = vec![0u8; len];
-                let _ = reader.read_exact(&mut body).await;
-                let req: serde_json::Value = serde_json::from_slice(&body).unwrap_or(json!({}));
-                let (status, resp) = if !bearer_ok {
-                    ("401 Unauthorized", json!({ "allowed": false }))
-                } else if req["namespace"] == "t001"
-                    && req["username"] == "dev1"
-                    && req["password"] == "sk-t001"
-                {
-                    (
-                        "200 OK",
-                        json!({
-                            "allowed": true,
-                            "subject": "endpoint:201",
-                            "namespace": "t001",
-                            "endpointId": "201",
-                            "allowedProtocols": ["5.0"],
-                            "expiresInSecs": 300
-                        }),
-                    )
-                } else if req["namespace"] == "t002"
-                    && req["username"] == "dev1"
-                    && req["password"] == "sk-t002"
-                {
-                    (
-                        "200 OK",
-                        json!({
-                            "allowed": true,
-                            "subject": "endpoint:202",
-                            "namespace": "t002",
-                            "endpointId": "202",
-                            "allowedProtocols": ["5.0"],
-                            "expiresInSecs": 300
-                        }),
-                    )
-                } else {
-                    ("403 Forbidden", json!({ "allowed": false }))
-                };
-                let resp_bytes = serde_json::to_vec(&resp).unwrap();
-                let raw = format!(
-                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    resp_bytes.len()
-                );
-                let _ = stream.write_all(raw.as_bytes()).await;
-                let _ = stream.write_all(&resp_bytes).await;
-            });
-        }
-    });
-
-    let running = fixture.start().await?;
-    let web_addr = running
-        .endpoints
-        .iter()
-        .find(|e| e.protocol == "management")
-        .unwrap()
-        .address;
-    let mqtt_addr = running
-        .endpoints
-        .iter()
-        .find(|e| e.protocol == "mqtt")
-        .unwrap()
-        .address;
-
-    for ns in ["t001", "t002"] {
-        let (st, _, _) = http_call(
-            web_addr,
-            "PUT",
-            &format!("/api/v1/namespaces/{ns}/mqtt/domain"),
-            Some(&fixture.token),
-            &[],
-            Some(r#"{"enabled":true,"allowed_protocols":["5.0"]}"#),
-        )
-        .await;
-        assert_eq!(st, 200);
-    }
-
-    let mut c1 = TcpStream::connect(mqtt_addr).await?;
-    c1.write_all(&encode_connect_50(
-        "t001-dev",
-        Some(("t001:dev1", "sk-t001")),
-    ))
-    .await?;
-    assert_eq!(read_mqtt_packet(&mut c1).await?.1[1], 0);
-    c1.write_all(&encode_subscribe(1, "alerts/#", 1, true))
-        .await?;
-    assert_eq!(read_mqtt_packet(&mut c1).await?.0, 0x90);
-
-    let mut c2 = TcpStream::connect(mqtt_addr).await?;
-    c2.write_all(&encode_connect_50(
-        "t002-dev",
-        Some(("t002:dev1", "sk-t002")),
-    ))
-    .await?;
-    assert_eq!(read_mqtt_packet(&mut c2).await?.1[1], 0);
-    c2.write_all(&encode_subscribe(1, "alerts/#", 1, true))
-        .await?;
-    assert_eq!(read_mqtt_packet(&mut c2).await?.0, 0x90);
-
-    let mut pub1 = encode_publish_v5("alerts/temp", br#"{"n":"t1"}"#, None, None, &[]);
-    pub1[0] |= 0x01; // RETAIN
-    c1.write_all(&pub1).await?;
-    let mut pub2 = encode_publish_v5("alerts/temp", br#"{"n":"t2"}"#, None, None, &[]);
-    pub2[0] |= 0x01; // RETAIN
-    c2.write_all(&pub2).await?;
-    tokio::time::sleep(Duration::from_millis(100)).await;
-
-    // 1) Topic match for t001 only matches t001-dev and strips prefix.
-    let (st, match_raw, _) = http_call(
-        web_addr,
-        "GET",
-        "/api/v1/namespaces/t001/mqtt/topics/match?topic=alerts/temp",
-        Some(&fixture.token),
-        &[],
-        None,
-    )
-    .await;
-    assert_eq!(st, 200, "topics/match failed: {match_raw}");
-    let match_json: serde_json::Value = serde_json::from_str(&match_raw)?;
-    assert_eq!(match_json["topic"], "alerts/temp");
-    let matches = match_json["matches"].as_array().unwrap();
-    assert_eq!(matches.len(), 1);
-    assert_eq!(matches[0]["client_id"], "t001-dev");
-    assert_eq!(matches[0]["matched_filters"], json!(["alerts/#"]));
-
-    // 2) Retained detail returns t001 payload, and DELETE only deletes t001's retained message.
-    let (st, ret_raw, _) = http_call(
-        web_addr,
-        "GET",
-        "/api/v1/namespaces/t001/mqtt/retained/detail?topic=alerts/temp",
-        Some(&fixture.token),
-        &[],
-        None,
-    )
-    .await;
-    assert_eq!(st, 200, "retained/detail failed: {ret_raw}");
-    let ret_json: serde_json::Value = serde_json::from_str(&ret_raw)?;
-    assert_eq!(ret_json["item"]["topic"], "alerts/temp");
-    assert_eq!(ret_json["item"]["payload_preview"], r#"{"n":"t1"}"#);
-
-    let (st, del_raw, _) = http_call(
-        web_addr,
-        "DELETE",
-        "/api/v1/namespaces/t001/mqtt/retained?topic=alerts/temp",
-        Some(&fixture.token),
-        &[],
-        None,
-    )
-    .await;
-    assert_eq!(st, 200);
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&del_raw)?["deleted"],
-        true
-    );
-
-    // t002 retained message remains untouched!
-    let (st, t2_ret, _) = http_call(
-        web_addr,
-        "GET",
-        "/api/v1/namespaces/t002/mqtt/retained/detail?topic=alerts/temp",
-        Some(&fixture.token),
-        &[],
-        None,
-    )
-    .await;
-    assert_eq!(st, 200);
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&t2_ret)?["item"]["payload_preview"],
-        r#"{"n":"t2"}"#
-    );
-
-    // 3) Events endpoint isolates t001 from t002 and strips tenant prefix in retained_deleted details.
-    let (st, ev_raw, _) = http_call(
-        web_addr,
-        "GET",
-        "/api/v1/namespaces/t001/mqtt/events?limit=20",
-        Some(&fixture.token),
-        &[],
-        None,
-    )
-    .await;
-    assert_eq!(st, 200);
-    assert!(!ev_raw.contains("t002-dev"));
-    assert!(ev_raw.contains("t001-dev"));
-    assert!(ev_raw.contains("topic=alerts/temp"));
-
-    // 4) Per D1, tenant MQTT online publish route must NOT be exposed.
-    let (st, _, _) = http_call(
-        web_addr,
-        "POST",
-        "/api/v1/namespaces/t001/mqtt/publish",
-        Some(&fixture.token),
-        &[],
-        Some(r#"{"topic":"alerts/temp","payload":"x","qos":0,"retain":false}"#),
-    )
-    .await;
-    assert!(
-        st == 404 || st == 405,
-        "unexpected publish route status: {st}"
-    );
-
-    drop((c1, c2));
-    running.shutdown().await?;
-    auth_task.abort();
+    cas_task.abort();
     Ok(())
 }

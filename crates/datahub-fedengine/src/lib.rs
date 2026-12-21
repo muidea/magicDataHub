@@ -10,12 +10,14 @@ use modorch_fedengine::{
 use std::{net::SocketAddr, path::Path, path::PathBuf, sync::Arc};
 
 mod credentials_proxy;
+pub mod sql_templates;
 
 pub struct Plan {
     config: FedEngineConfig,
     profile: FedEngineProfile,
     pgwire: bool,
     http: bool,
+    sql_templates: Option<sql_templates::SqlTemplateStore>,
 }
 impl Plan {
     pub fn load(host: &Config) -> Result<Self> {
@@ -48,6 +50,11 @@ impl Plan {
                 return Err(invalid(
                     "integrated mode requires management.enabled, management.tenant_isolation = true and pgwire.allow_cross_database = false",
                 ));
+            }
+            if let (Some(cert), Some(key)) = (&rt.pgwire_tls_cert_file, &rt.pgwire_tls_key_file) {
+                config.pgwire.tls_cert = Some(cert.to_string_lossy().into_owned());
+                config.pgwire.tls_key = Some(key.to_string_lossy().into_owned());
+                config.pgwire.tls_required = true;
             }
             if config
                 .users
@@ -129,11 +136,35 @@ impl Plan {
         } else {
             FedEngineProfile::ManagedServer { pgwire: false }
         };
+        let mut sql_templates = None;
+        if matches!(host.mode, Mode::Integrated) {
+            let sql_templates_file = if config.duckdb.database_path != ":memory:"
+                && let Some(parent) = Path::new(&config.duckdb.database_path).parent()
+            {
+                sql_templates::ensure_secure_dir(parent)?;
+                Some(
+                    platform
+                        .and_then(|rt| rt.sql_templates_file.clone())
+                        .unwrap_or_else(|| parent.join("sql-templates.json")),
+                )
+            } else {
+                platform.and_then(|rt| rt.sql_templates_file.clone())
+            };
+            sql_templates::ensure_secure_dir(Path::new(&config.duckdb.temp_directory))?;
+            sql_templates::ensure_secure_dir(Path::new(&config.management.credentials_directory))?;
+            if let Some(path) = sql_templates_file {
+                sql_templates = Some(
+                    sql_templates::SqlTemplateStore::open(path)
+                        .map_err(|_| invalid("invalid integrated SQL templates store"))?,
+                );
+            }
+        }
         Ok(Self {
             config,
             profile,
             pgwire: reference.pgwire,
             http: reference.management_api,
+            sql_templates,
         })
     }
     pub fn config(&self) -> &FedEngineConfig {
@@ -155,7 +186,11 @@ impl Plan {
             service: "fedengine",
             requires: vec![ComponentRef::initiator("management-api")],
             slot: Some(Arc::clone(&slot)),
-            builder: None,
+            builder: self.sql_templates.clone().map(|store| {
+                let builder: datahub_web::RouterBuilder =
+                    Arc::new(move |_ctx| sql_templates::router(store.clone()));
+                builder
+            }),
             wrapper: Some(Arc::new(move |router| {
                 credentials_proxy::wrap_router(router, credentials_directory.clone())
             })),

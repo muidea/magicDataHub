@@ -1,7 +1,11 @@
 //! MQTT-only host adapter; no database dependency or hidden Application.
 #![forbid(unsafe_code)]
-use datahub_app::{Composition, Demand, Endpoint, Result, invalid};
-use datahub_config::{Config, Mode, PlatformRuntime, read_document};
+use datahub_app::{
+    Composition, Demand, Endpoint, Result,
+    cas_auth::{CasJwksVerifier, CasRuntimeAuth, CasWorkloadTokenClient, WorkloadCredential},
+    invalid,
+};
+use datahub_config::{Config, MQTT_AUTH_EXECUTE_SCOPE, Mode, PlatformRuntime, read_document};
 use datahub_web::WebContribution;
 use modorch::{ComponentRef, FailurePolicy};
 use modorch_mqtt::{
@@ -24,6 +28,18 @@ impl Plan {
     }
 
     pub fn load_with_platform(host: &Config, platform: Option<&PlatformRuntime>) -> Result<Self> {
+        let cas_auth = match (host.mode, platform) {
+            (Mode::Integrated, Some(rt)) => Some(build_cas_auth(rt)?),
+            _ => None,
+        };
+        Self::load_with_platform_and_auth(host, platform, cas_auth)
+    }
+
+    pub fn load_with_platform_and_auth(
+        host: &Config,
+        platform: Option<&PlatformRuntime>,
+        cas_auth: Option<CasRuntimeAuth>,
+    ) -> Result<Self> {
         let reference = host
             .mqtt
             .as_ref()
@@ -66,8 +82,10 @@ impl Plan {
                         prefix: "x-magic-verified-".into(),
                         client_protocol: "x-magic-client-protocol".into(),
                     };
+                let auth = cas_auth
+                    .ok_or_else(|| invalid("integrated MQTT profile requires CAS JWKS verifier"))?;
                 config.validate()?;
-                Some(Arc::new(auth::TenantMqttRegistry::load(rt.clone())?))
+                Some(Arc::new(auth::TenantMqttRegistry::load(rt.clone(), auth)?))
             }
             Mode::Standalone => {
                 if (!config.listener.ip().is_loopback()
@@ -204,4 +222,29 @@ impl Plan {
         });
         Ok(registered)
     }
+}
+
+pub fn build_cas_auth(rt: &PlatformRuntime) -> Result<CasRuntimeAuth> {
+    let verifier = Arc::new(CasJwksVerifier::new(
+        rt.cas_jwks_url.clone(),
+        rt.oauth_issuer.clone(),
+        rt.default_namespace.clone(),
+        vec![rt.gateway_audience.clone(), rt.resource_audience.clone()],
+    )?);
+    let gateway_token_client = match &rt.workload_auth_secret_dir {
+        Some(dir) => {
+            let cred = WorkloadCredential::load_from_path(dir)?;
+            Some(Arc::new(CasWorkloadTokenClient::new(
+                rt.cas_token_url.clone(),
+                cred,
+                rt.default_namespace.clone(),
+                MQTT_AUTH_EXECUTE_SCOPE.to_owned(),
+            )?))
+        }
+        None => None,
+    };
+    Ok(CasRuntimeAuth {
+        verifier,
+        gateway_token_client,
+    })
 }

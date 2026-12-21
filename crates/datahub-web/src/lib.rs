@@ -10,7 +10,11 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
     routing::get,
 };
-use datahub_app::{Composition, Demand, Endpoint, Result, invalid};
+use datahub_app::{
+    Composition, Demand, Endpoint, Result,
+    cas_auth::{CasPrincipal, CasRuntimeAuth},
+    invalid,
+};
 use datahub_config::{Mode, PlatformRuntime, namespace_scope_allows, read_secret_file};
 use modorch::{
     ComponentConfig, ComponentDescriptor, ComponentRef, FrameworkError, FrameworkResult, Initiator,
@@ -31,6 +35,16 @@ use tokio::net::TcpSocket;
 use tokio_util::sync::CancellationToken;
 
 pub const MANAGEMENT_WEB_ID: &str = "management-web";
+
+const SCOPE_IDENTITY_READ: &str = "magicdatahub.usage.identity.read";
+const SCOPE_SOURCES_READ: &str = "magicdatahub.usage.sources.read";
+const SCOPE_SOURCES_WRITE: &str = "magicdatahub.usage.sources.write";
+const SCOPE_DATABASES_READ: &str = "magicdatahub.usage.databases.read";
+const SCOPE_SQL_QUERY: &str = "magicdatahub.usage.sql.query";
+const SCOPE_MQTT_READ: &str = "magicdatahub.usage.mqtt.read";
+const SCOPE_MQTT_WRITE: &str = "magicdatahub.usage.mqtt.write";
+const SCOPE_ADMIN_READ: &str = "magicdatahub.management.admin.read";
+const SCOPE_ADMIN_WRITE: &str = "magicdatahub.management.admin.write";
 
 pub type RouterSlot = Arc<Mutex<Option<Router>>>;
 pub type RouterBuilder = Arc<dyn Fn(&RuntimeContext) -> Router + Send + Sync>;
@@ -62,6 +76,7 @@ pub struct WebGatewayPlan {
     bearer_token_env: Option<String>,
     bearer_token_file: Option<PathBuf>,
     platform: Option<PlatformRuntime>,
+    cas_auth: Option<CasRuntimeAuth>,
     application_name: String,
     contributions: Vec<WebContribution>,
 }
@@ -83,6 +98,7 @@ impl WebGatewayPlan {
             bearer_token_env,
             bearer_token_file: None,
             platform: None,
+            cas_auth: None,
             application_name,
             contributions,
         })
@@ -95,6 +111,11 @@ impl WebGatewayPlan {
 
     pub fn with_platform(mut self, platform: Option<PlatformRuntime>) -> Self {
         self.platform = platform;
+        self
+    }
+
+    pub fn with_cas_auth(mut self, cas_auth: Option<CasRuntimeAuth>) -> Self {
+        self.cas_auth = cas_auth;
         self
     }
 
@@ -113,6 +134,7 @@ impl WebGatewayPlan {
             bearer_token_env: self.bearer_token_env,
             bearer_token_file: self.bearer_token_file,
             platform: self.platform,
+            cas_auth: self.cas_auth,
             application_name: self.application_name,
             services,
             contributions: self.contributions,
@@ -142,6 +164,7 @@ struct WebGatewayFactory {
     bearer_token_env: Option<String>,
     bearer_token_file: Option<PathBuf>,
     platform: Option<PlatformRuntime>,
+    cas_auth: Option<CasRuntimeAuth>,
     application_name: String,
     services: Vec<&'static str>,
     contributions: Vec<WebContribution>,
@@ -168,6 +191,7 @@ impl InitiatorFactory for WebGatewayFactory {
             bearer_token_env: self.bearer_token_env.clone(),
             bearer_token_file: self.bearer_token_file.clone(),
             platform: self.platform.clone(),
+            cas_auth: self.cas_auth.clone(),
             application_name: self.application_name.clone(),
             services: self.services.clone(),
             contributions: self.contributions.clone(),
@@ -185,6 +209,7 @@ struct WebGatewayInitiator {
     bearer_token_env: Option<String>,
     bearer_token_file: Option<PathBuf>,
     platform: Option<PlatformRuntime>,
+    cas_auth: Option<CasRuntimeAuth>,
     application_name: String,
     services: Vec<&'static str>,
     contributions: Vec<WebContribution>,
@@ -198,8 +223,12 @@ struct WebGatewayInitiator {
 #[async_trait]
 impl Lifecycle for WebGatewayInitiator {
     async fn setup(&mut self, _: &SetupContext) -> FrameworkResult<()> {
-        if let Some(platform) = &self.platform {
-            self.token_sha256 = Some(platform.control_secret.sha256());
+        if self.platform.is_some() {
+            if self.cas_auth.is_none() {
+                return Err(FrameworkError::InvalidConfig(
+                    "integrated web gateway requires CAS JWKS verifier".into(),
+                ));
+            }
         } else if let Some(path) = &self.bearer_token_file {
             let secret =
                 read_secret_file(path).map_err(|e| FrameworkError::InvalidConfig(e.to_string()))?;
@@ -267,7 +296,8 @@ impl Lifecycle for WebGatewayInitiator {
 struct SecurityState {
     token_sha256: Option<[u8; 32]>,
     mode: Mode,
-    super_console_enabled: bool,
+    cas_auth: Option<CasRuntimeAuth>,
+    resource_audience: String,
     namespace_scope: Option<String>,
 }
 
@@ -277,11 +307,31 @@ struct Capabilities {
     auth_required: bool,
     application: String,
     mode: &'static str,
-    super_console_enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    instance_id: Option<String>,
+    default_namespace: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    oauth_issuer: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     namespace_scope: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pgwire_host_port: Option<u16>,
+    pgwire_tls_required: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mqtt_host_port: Option<u16>,
+}
+
+#[derive(Clone)]
+struct ConnectionGuide {
+    default_namespace: Option<String>,
+    pgwire_host_port: Option<u16>,
+    pgwire_tls_required: bool,
+    mqtt_host_port: Option<u16>,
+}
+
+#[derive(Clone)]
+struct AuthMeState {
+    mode: Mode,
+    guide: ConnectionGuide,
 }
 
 #[derive(Clone)]
@@ -307,6 +357,97 @@ async fn health_ready(State(state): State<HealthState>) -> Response {
     }
 }
 
+async fn auth_me(State(state): State<AuthMeState>, request: Request<Body>) -> Response {
+    let guide = json!({
+        "defaultNamespace": state.guide.default_namespace,
+        "pgwireHostPort": state.guide.pgwire_host_port,
+        "pgwireTlsRequired": state.guide.pgwire_tls_required,
+        "mqttHostPort": state.guide.mqtt_host_port,
+        "mqttWsPath": "/mqtt",
+    });
+    if matches!(state.mode, Mode::Standalone) {
+        return (
+            StatusCode::OK,
+            Json(json!({
+                "mode": "standalone",
+                "subject": "standalone-admin",
+                "namespace": "default",
+                "activeNamespace": "default",
+                "namespaceScope": "*",
+                "scopes": [],
+                "isPlatformAdmin": true,
+                "availableNamespaces": ["default"],
+                "capabilities": {
+                    "sourcesRead": true,
+                    "sourcesWrite": true,
+                    "databasesRead": true,
+                    "sqlQuery": true,
+                    "mqttRead": true,
+                    "mqttWrite": true,
+                    "adminRead": true,
+                    "adminWrite": true
+                },
+                "connectionGuide": guide
+            })),
+        )
+            .into_response();
+    }
+    let Some(principal) = request.extensions().get::<CasPrincipal>() else {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "unauthenticated", "code": "UNAUTHORIZED" })),
+        )
+            .into_response();
+    };
+    let admin_read =
+        principal.has_scope(SCOPE_ADMIN_READ) || principal.has_scope(SCOPE_ADMIN_WRITE);
+    let admin_write = principal.has_scope(SCOPE_ADMIN_WRITE);
+    let mut available_namespaces = Vec::new();
+    if !principal.active_namespace.is_empty() {
+        available_namespaces.push(principal.active_namespace.clone());
+    }
+    if !principal.namespace.is_empty()
+        && !available_namespaces
+            .iter()
+            .any(|ns| ns == &principal.namespace)
+    {
+        available_namespaces.push(principal.namespace.clone());
+    }
+    if principal.namespace_scope != "*" && !principal.namespace_scope.is_empty() {
+        for part in principal.namespace_scope.split(',') {
+            let trimmed = part.trim();
+            if !trimmed.is_empty() && !available_namespaces.iter().any(|ns| ns == trimmed) {
+                available_namespaces.push(trimmed.to_owned());
+            }
+        }
+    }
+    (
+        StatusCode::OK,
+        Json(json!({
+            "mode": "integrated",
+            "subject": principal.subject,
+            "namespace": principal.namespace,
+            "activeNamespace": principal.active_namespace,
+            "namespaceScope": principal.namespace_scope,
+            "scopes": principal.scopes,
+            "isPlatformAdmin": admin_read,
+            "availableNamespaces": available_namespaces,
+            "capabilities": {
+                "sourcesRead": admin_read || principal.has_scope(SCOPE_SOURCES_READ) || principal.has_scope(SCOPE_SOURCES_WRITE),
+                "sourcesWrite": admin_write || principal.has_scope(SCOPE_SOURCES_WRITE),
+                "databasesRead": admin_read || principal.has_scope(SCOPE_DATABASES_READ) || principal.has_scope(SCOPE_SOURCES_READ),
+                "sqlQuery": admin_read || principal.has_scope(SCOPE_SQL_QUERY),
+                "mqttRead": admin_read || principal.has_scope(SCOPE_MQTT_READ) || principal.has_scope(SCOPE_MQTT_WRITE),
+                "mqttWrite": admin_write || principal.has_scope(SCOPE_MQTT_WRITE),
+                "adminRead": admin_read,
+                "adminWrite": admin_write
+            },
+            "connectionGuide": guide
+        })),
+    )
+        .into_response()
+}
+
 #[async_trait]
 impl Initiator for WebGatewayInitiator {
     fn descriptor(&self) -> ComponentDescriptor {
@@ -330,43 +471,46 @@ impl Initiator for WebGatewayInitiator {
             Mode::Integrated => "integrated",
             Mode::Standalone => "standalone",
         };
-        let super_console_enabled = self
-            .platform
-            .as_ref()
-            .is_none_or(|p| p.super_console_enabled);
         let caps = Capabilities {
             services: self.services.clone(),
-            auth_required: self.token_sha256.is_some(),
+            auth_required: matches!(mode, Mode::Integrated) || self.token_sha256.is_some(),
             application: self.application_name.clone(),
             mode: mode_str,
-            super_console_enabled,
-            instance_id: self
+            default_namespace: self.platform.as_ref().map(|p| p.default_namespace.clone()),
+            oauth_issuer: self.platform.as_ref().map(|p| p.oauth_issuer.clone()),
+            namespace_scope: self.platform.as_ref().map(|p| p.namespace_scope.clone()),
+            pgwire_host_port: self.platform.as_ref().and_then(|p| p.pgwire_host_port),
+            pgwire_tls_required: self
                 .platform
                 .as_ref()
-                .map(|p| p.startup.instance_id.clone()),
-            namespace_scope: self
-                .platform
-                .as_ref()
-                .map(|p| p.startup.namespace_scope.clone()),
+                .is_some_and(PlatformRuntime::pgwire_tls_required),
+            mqtt_host_port: self.platform.as_ref().and_then(|p| p.mqtt_host_port),
+        };
+        let auth_me_state = AuthMeState {
+            mode,
+            guide: ConnectionGuide {
+                default_namespace: self.platform.as_ref().map(|p| p.default_namespace.clone()),
+                pgwire_host_port: self.platform.as_ref().and_then(|p| p.pgwire_host_port),
+                pgwire_tls_required: self
+                    .platform
+                    .as_ref()
+                    .is_some_and(PlatformRuntime::pgwire_tls_required),
+                mqtt_host_port: self.platform.as_ref().and_then(|p| p.mqtt_host_port),
+            },
         };
         let health_state = HealthState {
             ready: Arc::clone(&self.ready),
             stop: self.stop.clone(),
             mode: mode_str,
         };
-        let mut router = Router::new()
-            .route(
-                "/health/ready",
-                get({
-                    let health_state = health_state.clone();
-                    move || health_ready(State(health_state.clone()))
-                }),
-            )
+        let mut app_router = Router::new()
             .route("/", get(web_index_root))
             .route("/manage", get(|| async { Redirect::to("manage/") }))
             .route("/manage/", get(web_index_manage))
             .route("/manage/shell.js", get(web_shell_js))
             .route("/manage/style.css", get(web_style_css))
+            .route("/shell.js", get(web_shell_js))
+            .route("/style.css", get(web_style_css))
             .route(
                 "/api/v1/capabilities",
                 get({
@@ -377,7 +521,8 @@ impl Initiator for WebGatewayInitiator {
             .route(
                 "/api/v1/auth/verify",
                 get(|| async { Json(json!({ "ok": true })) }),
-            );
+            )
+            .route("/api/v1/auth/me", get(auth_me).with_state(auth_me_state));
 
         for contribution in &self.contributions {
             let mut contribution_router = Router::new();
@@ -400,28 +545,42 @@ impl Initiator for WebGatewayInitiator {
                 if let Some(wrapper) = &contribution.wrapper {
                     contribution_router = wrapper(contribution_router);
                 }
-                router = router.merge(contribution_router);
+                app_router = app_router.merge(contribution_router);
             }
         }
 
         let sec_state = SecurityState {
             token_sha256: self.token_sha256,
             mode,
-            super_console_enabled,
-            namespace_scope: self
+            cas_auth: self.cas_auth.clone(),
+            resource_audience: self
                 .platform
                 .as_ref()
-                .map(|p| p.startup.namespace_scope.clone()),
+                .map(|p| p.resource_audience.clone())
+                .unwrap_or_else(|| datahub_config::DEFAULT_RESOURCE_AUDIENCE.to_owned()),
+            namespace_scope: self.platform.as_ref().map(|p| p.namespace_scope.clone()),
         };
-        let router = router.layer(middleware::from_fn_with_state(sec_state, security_guard));
+
+        let router = Router::new()
+            .route(
+                "/health/ready",
+                get({
+                    let health_state = health_state.clone();
+                    move || health_ready(State(health_state.clone()))
+                }),
+            )
+            .merge(app_router.clone())
+            .route("/datahub/", get(web_index_root))
+            .nest("/datahub", app_router)
+            .layer(middleware::from_fn_with_state(sec_state, security_guard));
+
         let stop = self.stop.clone();
         self.ready.store(true, Ordering::Release);
         tracing::info!(
             listen = %self.listen,
             services = ?self.services,
             mode = mode_str,
-            super_console_enabled,
-            auth_required = self.token_sha256.is_some(),
+            auth_required = matches!(mode, Mode::Integrated) || self.token_sha256.is_some(),
             "unified management web gateway listening"
         );
         ctx.tasks.spawn(move |shutdown| async move {
@@ -439,106 +598,245 @@ impl Initiator for WebGatewayInitiator {
     }
 }
 
+fn normalized_app_path(path: &str) -> &str {
+    if path == "/datahub" {
+        return "/";
+    }
+    if let Some(rest) = path.strip_prefix("/datahub/") {
+        let stripped = &path["/datahub".len()..];
+        if rest.is_empty() { "/" } else { stripped }
+    } else {
+        path
+    }
+}
+
+fn authorize_integrated_request(
+    principal: &CasPrincipal,
+    path: &str,
+    method: &Method,
+    instance_scope: Option<&str>,
+) -> std::result::Result<(), (StatusCode, &'static str, &'static str)> {
+    let is_read = *method == Method::GET || *method == Method::HEAD;
+    let admin_read =
+        principal.has_scope(SCOPE_ADMIN_READ) || principal.has_scope(SCOPE_ADMIN_WRITE);
+    let admin_write = principal.has_scope(SCOPE_ADMIN_WRITE);
+
+    if path == "/api/v1/auth/me" || path == "/api/v1/auth/verify" {
+        if admin_read || principal.has_scope(SCOPE_IDENTITY_READ) {
+            return Ok(());
+        }
+        return Err((
+            StatusCode::FORBIDDEN,
+            "FORBIDDEN",
+            "missing identity.read scope",
+        ));
+    }
+
+    if let Some(rest) = path.strip_prefix("/api/v1/namespaces/") {
+        let mut segments = rest.split('/');
+        let ns = segments.next().unwrap_or("");
+        let section = segments.next().unwrap_or("");
+        if !instance_scope.is_some_and(|scope| namespace_scope_allows(scope, ns)) {
+            return Err((
+                StatusCode::FORBIDDEN,
+                "NAMESPACE_OUT_OF_SCOPE",
+                "namespace is outside instance namespaceScope",
+            ));
+        }
+        let tenant_allowed = principal.active_namespace == ns || principal.namespace == ns;
+        let admin_allowed = if is_read { admin_read } else { admin_write };
+        if !admin_allowed && !tenant_allowed {
+            return Err((
+                StatusCode::FORBIDDEN,
+                "NAMESPACE_FORBIDDEN",
+                "token is not authorized for target namespace",
+            ));
+        }
+        if admin_allowed {
+            return Ok(());
+        }
+        let scope_ok = match section {
+            "mqtt" => {
+                if is_read {
+                    principal.has_scope(SCOPE_MQTT_READ) || principal.has_scope(SCOPE_MQTT_WRITE)
+                } else {
+                    principal.has_scope(SCOPE_MQTT_WRITE)
+                }
+            }
+            "sql-templates" => {
+                if is_read {
+                    principal.has_scope(SCOPE_SQL_QUERY)
+                        || principal.has_scope(SCOPE_SOURCES_READ)
+                        || principal.has_scope(SCOPE_SOURCES_WRITE)
+                } else {
+                    principal.has_scope(SCOPE_SOURCES_WRITE)
+                }
+            }
+            "sql" | "query" => principal.has_scope(SCOPE_SQL_QUERY),
+            "virtual-databases" | "databases" | "catalog" | "schemas" | "principals" => {
+                if is_read {
+                    principal.has_scope(SCOPE_DATABASES_READ)
+                        || principal.has_scope(SCOPE_SOURCES_READ)
+                        || principal.has_scope(SCOPE_SOURCES_WRITE)
+                } else {
+                    principal.has_scope(SCOPE_SOURCES_WRITE)
+                }
+            }
+            "operations" => {
+                if is_read {
+                    principal.has_scope(SCOPE_SOURCES_READ)
+                        || principal.has_scope(SCOPE_DATABASES_READ)
+                        || principal.has_scope(SCOPE_SOURCES_WRITE)
+                } else {
+                    principal.has_scope(SCOPE_SOURCES_WRITE)
+                }
+            }
+            _ => {
+                if is_read {
+                    principal.has_scope(SCOPE_SOURCES_READ)
+                        || principal.has_scope(SCOPE_SOURCES_WRITE)
+                } else {
+                    principal.has_scope(SCOPE_SOURCES_WRITE)
+                }
+            }
+        };
+        if !scope_ok {
+            return Err((
+                StatusCode::FORBIDDEN,
+                "INSUFFICIENT_SCOPE",
+                "token lacks required scope for this operation",
+            ));
+        }
+        return Ok(());
+    }
+
+    if (is_read && admin_read) || (!is_read && admin_write) {
+        Ok(())
+    } else {
+        Err((
+            StatusCode::FORBIDDEN,
+            "ADMIN_SCOPE_REQUIRED",
+            "platform admin scope is required for global routes",
+        ))
+    }
+}
+
 async fn security_guard(
     State(state): State<SecurityState>,
-    request: Request<Body>,
+    mut request: Request<Body>,
     next: Next,
 ) -> Response {
-    let path = request.uri().path().to_owned();
-    if path == "/health/ready" {
+    let raw_path = request.uri().path().to_owned();
+    if raw_path == "/health/ready" {
         return next.run(request).await;
     }
-    if matches!(state.mode, Mode::Integrated)
-        && !state.super_console_enabled
-        && (path == "/" || path == "/manage" || path.starts_with("/manage/"))
-    {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "error": "super console disabled", "code": "NOT_FOUND" })),
-        )
-            .into_response();
+    if raw_path == "/datahub" && matches!(*request.method(), Method::GET | Method::HEAD) {
+        return Redirect::to("datahub/").into_response();
     }
-    let public_caps = path == "/api/v1/capabilities"
-        && (matches!(state.mode, Mode::Standalone) || state.super_console_enabled);
-    if path.starts_with("/api/v1/") && !public_caps {
-        if let Some(expected) = state.token_sha256 {
-            let provided = request
-                .headers()
-                .get(header::AUTHORIZATION)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.strip_prefix("Bearer "));
-            let authorized = provided.is_some_and(|token| {
-                let actual: [u8; 32] = Sha256::digest(token.as_bytes()).into();
-                constant_time_eq(&expected, &actual)
-            });
-            if !authorized {
-                return (
-                    StatusCode::UNAUTHORIZED,
-                    Json(json!({
-                        "error": "管理口令无效或未提供",
-                        "code": "UNAUTHORIZED"
-                    })),
-                )
-                    .into_response();
-            }
-        }
-        let method = request.method().clone();
-        if method != Method::GET && method != Method::HEAD && !same_origin(request.headers()) {
-            return (
-                StatusCode::FORBIDDEN,
-                Json(json!({"error": "cross-origin management writes are not allowed"})),
-            )
-                .into_response();
-        }
-        if matches!(state.mode, Mode::Integrated)
-            && let Some(rest) = path.strip_prefix("/api/v1/namespaces/")
-        {
-            let ns = rest.split('/').next().unwrap_or("");
-            if !state
-                .namespace_scope
-                .as_deref()
-                .is_some_and(|scope| namespace_scope_allows(scope, ns))
-            {
-                return (
-                    StatusCode::FORBIDDEN,
-                    Json(json!({
-                        "error": "namespace is outside instance namespaceScope",
-                        "code": "NAMESPACE_OUT_OF_SCOPE"
-                    })),
-                )
-                    .into_response();
-            }
-            if let Some(verified_ns) = request.headers().get("x-magic-verified-namespace")
-                && verified_ns.to_str().ok() != Some(ns)
-            {
-                return (
-                    StatusCode::FORBIDDEN,
-                    Json(json!({
-                        "error": "verified namespace header mismatch",
-                        "code": "NAMESPACE_MISMATCH"
-                    })),
-                )
-                    .into_response();
-            }
-            if method != Method::GET && method != Method::HEAD {
-                let subject = request
+    let path = normalized_app_path(&raw_path).to_owned();
+    let method = request.method().clone();
+
+    if path.starts_with("/api/v1/") && path != "/api/v1/capabilities" {
+        match state.mode {
+            Mode::Integrated => {
+                let Some(token) = request
                     .headers()
-                    .get("x-magic-verified-subject")
+                    .get(header::AUTHORIZATION)
                     .and_then(|v| v.to_str().ok())
-                    .unwrap_or("control-plane");
-                let account_id = request
-                    .headers()
-                    .get("x-magic-verified-account-id")
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("-");
-                tracing::info!(
-                    namespace = ns,
-                    method = %method,
-                    path = %path,
-                    subject,
-                    account_id,
-                    "integrated tenant management mutation"
-                );
+                    .and_then(|v| v.strip_prefix("Bearer "))
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                else {
+                    return (
+                        StatusCode::UNAUTHORIZED,
+                        Json(json!({ "error": "缺少 Bearer JWT 令牌", "code": "UNAUTHORIZED" })),
+                    )
+                        .into_response();
+                };
+                let Some(cas_auth) = &state.cas_auth else {
+                    return (
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        Json(json!({ "error": "CAS JWKS verifier unavailable", "code": "UNAVAILABLE" })),
+                    )
+                        .into_response();
+                };
+                let principal = match cas_auth
+                    .verifier
+                    .verify_token(token, Some(&[state.resource_audience.as_str()]))
+                    .await
+                {
+                    Ok(p) => p,
+                    Err(_) => {
+                        return (
+                            StatusCode::UNAUTHORIZED,
+                            Json(
+                                json!({ "error": "CAS 令牌无效或已过期", "code": "UNAUTHORIZED" }),
+                            ),
+                        )
+                            .into_response();
+                    }
+                };
+                if method != Method::GET
+                    && method != Method::HEAD
+                    && !same_origin(request.headers())
+                {
+                    return (
+                        StatusCode::FORBIDDEN,
+                        Json(json!({ "error": "cross-origin management writes are not allowed" })),
+                    )
+                        .into_response();
+                }
+                if let Err((status, code, msg)) = authorize_integrated_request(
+                    &principal,
+                    &path,
+                    &method,
+                    state.namespace_scope.as_deref(),
+                ) {
+                    return (status, Json(json!({ "error": msg, "code": code }))).into_response();
+                }
+                if method != Method::GET && method != Method::HEAD {
+                    tracing::info!(
+                        path = %path,
+                        method = %method,
+                        subject = %principal.subject,
+                        namespace = %principal.active_namespace,
+                        "integrated management mutation"
+                    );
+                }
+                request.extensions_mut().insert(principal);
+            }
+            Mode::Standalone => {
+                if let Some(expected) = state.token_sha256 {
+                    let provided = request
+                        .headers()
+                        .get(header::AUTHORIZATION)
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|v| v.strip_prefix("Bearer "));
+                    let authorized = provided.is_some_and(|token| {
+                        let actual: [u8; 32] = Sha256::digest(token.as_bytes()).into();
+                        constant_time_eq(&expected, &actual)
+                    });
+                    if !authorized {
+                        return (
+                            StatusCode::UNAUTHORIZED,
+                            Json(json!({
+                                "error": "管理口令无效或未提供",
+                                "code": "UNAUTHORIZED"
+                            })),
+                        )
+                            .into_response();
+                    }
+                }
+                if method != Method::GET
+                    && method != Method::HEAD
+                    && !same_origin(request.headers())
+                {
+                    return (
+                        StatusCode::FORBIDDEN,
+                        Json(json!({"error": "cross-origin management writes are not allowed"})),
+                    )
+                        .into_response();
+                }
             }
         }
     }
@@ -651,5 +949,110 @@ mod tests {
             HeaderValue::from_static("http://evil.example"),
         );
         assert!(!same_origin(&headers));
+    }
+
+    #[test]
+    fn integrated_scope_and_namespace_matrix_enforced() {
+        let tenant = CasPrincipal {
+            subject: "account:7".into(),
+            issuer: "https://t001.local.vpc".into(),
+            namespace: "t001".into(),
+            active_namespace: "t001".into(),
+            namespace_scope: "t001".into(),
+            endpoint_id: 0,
+            account_id: 7,
+            client_id: String::new(),
+            scopes: vec![
+                SCOPE_IDENTITY_READ.into(),
+                SCOPE_SOURCES_READ.into(),
+                SCOPE_SQL_QUERY.into(),
+            ],
+            audiences: vec!["api://magicdatahub".into()],
+        };
+        assert!(
+            authorize_integrated_request(&tenant, "/api/v1/auth/me", &Method::GET, Some("*"))
+                .is_ok()
+        );
+        assert!(
+            authorize_integrated_request(
+                &tenant,
+                "/api/v1/namespaces/t001/sources",
+                &Method::GET,
+                Some("*")
+            )
+            .is_ok()
+        );
+        assert!(
+            authorize_integrated_request(
+                &tenant,
+                "/api/v1/namespaces/t001/sources",
+                &Method::POST,
+                Some("*")
+            )
+            .is_err()
+        );
+        assert!(
+            authorize_integrated_request(
+                &tenant,
+                "/api/v1/namespaces/t002/sources",
+                &Method::GET,
+                Some("*")
+            )
+            .is_err()
+        );
+        assert!(
+            authorize_integrated_request(
+                &tenant,
+                "/api/v1/namespaces/t001/sql-templates",
+                &Method::GET,
+                Some("*")
+            )
+            .is_ok()
+        );
+        assert!(
+            authorize_integrated_request(
+                &tenant,
+                "/api/v1/namespaces/t001/mqtt/stats",
+                &Method::GET,
+                Some("*")
+            )
+            .is_err()
+        );
+        assert!(
+            authorize_integrated_request(&tenant, "/api/v1/mqtt/stats", &Method::GET, Some("*"))
+                .is_err()
+        );
+
+        let admin = CasPrincipal {
+            scopes: vec![SCOPE_IDENTITY_READ.into(), SCOPE_ADMIN_READ.into()],
+            ..tenant
+        };
+        assert!(
+            authorize_integrated_request(
+                &admin,
+                "/api/v1/namespaces/t002/mqtt/stats",
+                &Method::GET,
+                Some("*")
+            )
+            .is_ok()
+        );
+        assert!(
+            authorize_integrated_request(&admin, "/api/v1/mqtt/stats", &Method::GET, Some("*"))
+                .is_ok()
+        );
+        assert!(
+            authorize_integrated_request(
+                &admin,
+                "/api/v1/namespaces/t002/sources",
+                &Method::POST,
+                Some("*")
+            )
+            .is_err()
+        );
+        assert_eq!(
+            normalized_app_path("/datahub/api/v1/auth/me"),
+            "/api/v1/auth/me"
+        );
+        assert_eq!(normalized_app_path("/datahub"), "/");
     }
 }

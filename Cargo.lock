@@ -641,8 +641,14 @@ checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 name = "datahub-app"
 version = "0.2.1"
 dependencies = [
+ "base64 0.22.1",
+ "bytes",
  "datahub-config",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "modorch",
+ "ring",
  "serde",
  "serde_json",
  "tokio",
@@ -696,7 +702,6 @@ dependencies = [
  "modorch-mqtt",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tokio",
  "tracing",
 ]
@@ -705,6 +710,7 @@ dependencies = [
 name = "datahub-server"
 version = "0.2.1"
 dependencies = [
+ "base64 0.22.1",
  "datahub-app",
  "datahub-config",
  "datahub-fedengine",
@@ -714,6 +720,7 @@ dependencies = [
  "modorch",
  "modorch-fedengine",
  "modorch-mqtt",
+ "ring",
  "serde_json",
  "sha2 0.10.9",
  "tokio",

@@ -9,7 +9,8 @@ use std::{
 
 pub mod platform;
 pub use platform::{
-    Mode, PlatformConfig, PlatformRuntime, RuntimeInstanceCredential, RuntimeInstanceStartup,
+    DEFAULT_GATEWAY_AUDIENCE, DEFAULT_RESOURCE_AUDIENCE, EXECUTION_READ_SCOPE,
+    GATEWAY_BRIDGE_SCOPE, MQTT_AUTH_EXECUTE_SCOPE, Mode, PlatformConfig, PlatformRuntime,
     SecretMaterial, namespace_scope_allows, read_non_symlink, read_secret_file, sha256_hex,
     valid_namespace_scope, valid_startup_identifier,
 };
@@ -187,6 +188,7 @@ impl Config {
         let input = read_document(&path, MAX_CONFIG_BYTES)?;
         let mut config: Self = toml::from_str(&input)
             .map_err(|_| Error::Invalid("invalid host TOML (unknown field or invalid value)"))?;
+        config.platform.apply_process_env(&mut config.mode)?;
         config.validate(service)?;
         let base = path
             .parent()

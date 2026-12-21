@@ -44,11 +44,26 @@ const qosText = {
   ExactlyOnce: 'QoS 2 (ExactlyOnce)',
 };
 
+function mqttApiPrefix() {
+  const apiBase = window.__MDH_API_BASE ?? '/api/v1';
+  const caps = window.__MDH_CAPS;
+  const ns = window.__MDH_ACTIVE_NAMESPACE;
+  if (caps?.mode === 'integrated' && ns) {
+    return `${apiBase}/namespaces/${encodeURIComponent(ns)}/mqtt`;
+  }
+  return `${apiBase}/mqtt`;
+}
+
+function canWriteMqtt() {
+  const me = window.__MDH_AUTH_ME;
+  if (!me || me.mode !== 'integrated') return true;
+  return Boolean(me.capabilities?.mqttWrite);
+}
+
 async function api(path, options = {}) {
   const extra = typeof window.__MDH_AUTH_HEADERS === 'function' ? window.__MDH_AUTH_HEADERS() : null;
   const headers = { ...(extra ?? {}), ...(options.headers ?? {}) };
-  const apiBase = window.__MDH_API_BASE ?? '/api/v1';
-  const res = await fetch(`${apiBase}/mqtt/${path}`, {
+  const res = await fetch(`${mqttApiPrefix()}/${path}`, {
     cache: 'no-store',
     mode: 'same-origin',
     credentials: 'same-origin',
@@ -193,7 +208,7 @@ function renderClients() {
       type: 'button', class: 'link',
       onclick: () => openSessionDetail(c.client_id),
     }, '详情与订阅');
-    const kickBtn = c.online && c.connection_id != null
+    const kickBtn = c.online && c.connection_id != null && canWriteMqtt()
       ? el('button', {
         type: 'button', class: 'small danger',
         onclick: () => confirmDisconnect(c.client_id, c.connection_id, c.peer_addr),
@@ -251,8 +266,10 @@ function renderTopicTabs() {
     ['filters', '订阅主题 & 路由匹配'],
     ['retained', '保留消息 (Retained)'],
     ['active', '活跃 Topic 统计'],
-    ['publish', '在线测试发布'],
   ];
+  if (window.__MDH_CAPS?.mode !== 'integrated' && canWriteMqtt()) {
+    tabs.push(['publish', '在线测试发布']);
+  }
   return el('div', { class: 'subtabs', role: 'tablist' }, tabs.map(([id, label]) =>
     el('button', {
       type: 'button',
@@ -403,7 +420,9 @@ function renderRetainedTab() {
     el('td', { class: 'mono' }, (r.payload_preview ?? '').slice(0, 60) + (r.payload_truncated ? '…' : '')),
     el('td', {}, el('div', { class: 'actions' },
       el('button', { type: 'button', class: 'link', onclick: () => openRetainedDetail(r.topic) }, '预览'),
-      el('button', { type: 'button', class: 'small danger', onclick: () => removeRetained(r.topic) }, '删除')))));
+      canWriteMqtt()
+        ? el('button', { type: 'button', class: 'small danger', onclick: () => removeRetained(r.topic) }, '删除')
+        : null))));
 
   return el('section', { class: 'panel' },
     el('div', { class: 'panel-heading' },
@@ -701,8 +720,12 @@ function updateNavCounts(stats) {
   if (tNode) tNode.textContent = String((stats?.subscriptions ?? 0) + (stats?.retained ?? 0));
 }
 
+function normalizeStats(data) {
+  return data && data.broker ? data.broker : data;
+}
+
 async function refreshStatsOnly() {
-  const stats = await api('stats');
+  const stats = normalizeStats(await api('stats'));
   state.stats = stats;
   updateNavCounts(stats);
   if (state.activePage) renderTopStats(stats);
@@ -712,7 +735,8 @@ async function refresh() {
   if (state.loading) return;
   state.loading = true;
   try {
-    const [stats, events] = await Promise.all([api('stats'), api('events?limit=150')]);
+    const [rawStats, events] = await Promise.all([api('stats'), api('events?limit=150')]);
+    const stats = normalizeStats(rawStats);
     state.stats = stats;
     state.events = events.items;
     updateNavCounts(stats);

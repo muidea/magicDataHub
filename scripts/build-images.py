@@ -551,6 +551,8 @@ def main():
             if service != 'mqtt-server':
                 assert native is not None
                 shutil.copytree(cfg_root / 'fedengine', layer_app / 'config/fedengine')
+                if service == 'datahub-server' and (cfg_root / 'integrated').is_dir():
+                    shutil.copytree(cfg_root / 'integrated', layer_app / 'config/integrated')
                 (layer_duckdb / 'lib').mkdir(parents=True)
                 shutil.copyfile(native, layer_duckdb / 'lib/libduckdb.so')
                 manifest_d = layer_extensions / 'extensions/manifest.d'
@@ -608,7 +610,6 @@ def main():
                 labels += [
                     '--label', 'io.platform.application=magicDataHub',
                     '--label', 'io.platform.role=service',
-                    '--label', 'io.platform.runtime-provider=dataIntegration',
                 ]
             subprocess.run(
                 [

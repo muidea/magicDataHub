@@ -1,0 +1,19 @@
+mode = "integrated"
+
+[application]
+name = "magicdatahub-integrated"
+
+[runtime]
+shutdown_timeout_ms = 30000
+
+[mqtt]
+config_file = "mqtt.toml"
+
+[fedengine]
+config_file = "fedengine.toml"
+allow_public_ingress = true
+
+[web]
+enabled = true
+listen = "0.0.0.0:8080"
+allow_public_ingress = true

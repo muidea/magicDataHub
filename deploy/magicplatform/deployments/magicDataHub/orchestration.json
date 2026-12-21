@@ -1,0 +1,159 @@
+{
+  "apiVersion": "magic.deployment-orchestration/v1",
+  "applicationRef": {
+    "uuid": "4f8a2c1d9e7b4a50b6c3d2e1f0a98765",
+    "name": "magicDataHub"
+  },
+  "authorization": {
+    "namespaceKey": "target",
+    "namespaceDescription": "Native application workload identities",
+    "namespaceStatus": "enabled",
+    "accounts": [],
+    "roles": [
+      {
+        "key": "datahub-tenant-viewer",
+        "name": "DataHub 租户只读成员",
+        "group": "datahub-portal",
+        "description": "查看本命名空间数据源、联邦数据库、执行只读 SQL 模板查询与查看 MQTT 会话与事件。",
+        "privilegeSource": {
+          "kind": "scopeRefs",
+          "refs": [
+            "magicdatahub.usage.identity.read",
+            "magicdatahub.usage.sources.read",
+            "magicdatahub.usage.databases.read",
+            "magicdatahub.usage.sql.query",
+            "magicdatahub.usage.mqtt.read"
+          ]
+        },
+        "scene": "usage",
+        "namespaceMode": "namespace",
+        "subjectKinds": [
+          "human"
+        ],
+        "humanAssignable": true
+      },
+      {
+        "key": "datahub-tenant-operator",
+        "name": "DataHub 租户运维员",
+        "group": "datahub-portal",
+        "description": "管理本命名空间数据源、SQL 模板、MQTT 策略、会话踢断与保留消息清理。",
+        "privilegeSource": {
+          "kind": "scopeRefs",
+          "refs": [
+            "magicdatahub.usage.identity.read",
+            "magicdatahub.usage.sources.read",
+            "magicdatahub.usage.sources.write",
+            "magicdatahub.usage.databases.read",
+            "magicdatahub.usage.sql.query",
+            "magicdatahub.usage.mqtt.read",
+            "magicdatahub.usage.mqtt.write"
+          ]
+        },
+        "scene": "usage",
+        "namespaceMode": "namespace",
+        "subjectKinds": [
+          "human"
+        ],
+        "humanAssignable": true
+      },
+      {
+        "key": "datahub-platform-admin",
+        "name": "DataHub 平台管理员",
+        "group": "datahub-management",
+        "description": "跨租户查看运行诊断并管理平台级联邦引擎与 MQTT 配置。",
+        "privilegeSource": {
+          "kind": "scopeRefs",
+          "refs": [
+            "magicdatahub.usage.identity.read",
+            "magicdatahub.management.admin.read",
+            "magicdatahub.management.admin.write"
+          ]
+        },
+        "scene": "management",
+        "namespaceMode": "platform",
+        "subjectKinds": [
+          "human"
+        ],
+        "humanAssignable": true
+      },
+      {
+        "key": "identity-datahub-service",
+        "name": "datahub-service",
+        "group": "application",
+        "description": "Workload identity for magicDataHub calling magicGateway MQTT auth callback",
+        "privilegeSource": {
+          "kind": "scopeRefs",
+          "refs": [
+            "magicrunner.operations.mqtt-auth.execute"
+          ]
+        },
+        "scene": "operations",
+        "namespaceMode": "platform",
+        "subjectKinds": [
+          "service"
+        ],
+        "humanAssignable": false
+      }
+    ],
+    "profiles": [],
+    "identities": [
+      {
+        "key": "datahub-service",
+        "kind": "service",
+        "namespaceRef": "target",
+        "runtimeBinding": "identity-datahub-service",
+        "credentialRef": "identity-datahub-service",
+        "audiences": [
+          "api://magicrunner"
+        ],
+        "scopeRefs": [
+          "magicrunner.operations.mqtt-auth.execute"
+        ],
+        "roleRefs": [
+          "identity-datahub-service"
+        ],
+        "endpointRoleRefs": [
+          "identity-datahub-service"
+        ]
+      }
+    ],
+    "runtimeSecurityBindings": []
+  },
+  "ingresses": [
+    {
+      "key": "portal",
+      "visibility": "external",
+      "protocol": "http",
+      "hostnamePolicy": "targetNamespaceDefault",
+      "pathPrefix": "/datahub",
+      "target": {
+        "listenerRef": "http"
+      },
+      "pathHandling": "preserve",
+      "transportSecurity": "required",
+      "authPolicy": "none",
+      "portal": {
+        "enabled": true,
+        "showName": "magicDataHub",
+        "category": "data",
+        "description": "Multi-tenant federated SQL engine and MQTT broker",
+        "launchPath": "/",
+        "openMode": "sameTab"
+      }
+    },
+    {
+      "key": "mqtt-ws",
+      "visibility": "external",
+      "protocol": "http",
+      "hostnamePolicy": "targetNamespaceDefault",
+      "pathPrefix": "/mqtt",
+      "target": {
+        "listenerRef": "mqtt-ws"
+      },
+      "pathHandling": "preserve",
+      "transportSecurity": "required",
+      "authPolicy": "none"
+    }
+  ],
+  "services": []
+}
