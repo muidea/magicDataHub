@@ -23,6 +23,9 @@ PLATFORM_IMAGE_LABELS = {
     'io.platform.application': 'magicDataHub',
     'io.platform.role': 'service',
 }
+PLACEHOLDER_DIGEST = 'sha256:' + '0' * 64
+DIGEST_RE = re.compile(r'^sha256:[0-9a-f]{64}$')
+PUSH_DIGEST_RE = re.compile(r'digest:\s*(sha256:[0-9a-f]{64})\b')
 
 
 def run(arguments, **kwargs):
@@ -89,6 +92,118 @@ def inspect_built(tag: str) -> dict:
     return {'image': tag, 'id': digest, 'size_bytes': int(info['Size'])}
 
 
+def parse_push_digest(output: str) -> str | None:
+    for line in reversed((output or '').splitlines()):
+        match = PUSH_DIGEST_RE.search(line)
+        if match:
+            return match.group(1)
+    return None
+
+
+def extract_repo_digest(tag: str, repo_digests: list[str]) -> str | None:
+    value = (tag or '').strip()
+    if not value:
+        return None
+    last_slash = value.rfind('/')
+    last_colon = value.rfind(':')
+    repo = value[:last_colon] if last_colon > last_slash else value
+    candidates = [repo]
+    if repo.startswith('docker.io/'):
+        candidates.append(repo.removeprefix('docker.io/'))
+    if repo.startswith('docker.io/library/'):
+        candidates.append(repo.removeprefix('docker.io/library/'))
+    for entry in repo_digests or []:
+        item = str(entry).strip()
+        if '@' not in item:
+            continue
+        prefix, digest = item.rsplit('@', 1)
+        if prefix in candidates and DIGEST_RE.fullmatch(digest):
+            return digest
+    return None
+
+
+def push_and_capture_digest(tag: str) -> str:
+    proc = subprocess.run(
+        ['docker', 'push', tag],
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    if proc.stdout:
+        print(proc.stdout, end='', flush=True)
+    if proc.returncode != 0:
+        raise subprocess.CalledProcessError(proc.returncode, proc.args, output=proc.stdout)
+    digest = parse_push_digest(proc.stdout or '')
+    if digest:
+        return digest
+    raw_digests = subprocess.check_output(
+        ['docker', 'image', 'inspect', '--format', '{{json .RepoDigests}}', tag],
+        cwd=ROOT,
+        text=True,
+    ).strip()
+    parsed_digests = json.loads(raw_digests) if raw_digests else []
+    if isinstance(parsed_digests, list):
+        digest = extract_repo_digest(tag, parsed_digests)
+        if digest:
+            return digest
+    raise SystemExit(f'Failed to resolve pushed registry manifest digest for {tag}')
+
+
+def resolve_bundle_image(manifest: dict, dockerhub_namespace: str = 'muidea') -> dict:
+    target = manifest.get('target')
+    if target not in ('all', 'core-only'):
+        raise SystemExit(f'Cannot resolve bundle image for target {target!r}; expected all or core-only')
+    version = str(manifest.get('version') or '').strip()
+    if not version:
+        raise SystemExit('Release manifest is missing version')
+    ns = (dockerhub_namespace or 'muidea').strip().lower() or 'muidea'
+
+    if manifest.get('pushed_platform') is True:
+        platform_repo = str(manifest.get('platform_repo') or '').strip() or f'docker.io/{ns}/magicdatahub'
+        platform_images = manifest.get('platform_images') or []
+        if not platform_images:
+            raise SystemExit('Release manifest marks pushed_platform=true but platform_images is empty')
+        expected_tag = f'{platform_repo}:{version}'
+        record = next((item for item in platform_images if item.get('image') == expected_tag), platform_images[0])
+        repo_digest = str(record.get('repo_digest') or '').strip()
+        if not DIGEST_RE.fullmatch(repo_digest):
+            raise SystemExit(f'Platform image {record.get("image")!r} is missing a valid pushed repo_digest')
+        return {
+            'image_ref': platform_repo,
+            'image_tag': version,
+            'image_digest': repo_digest,
+            'digest_source': 'dockerhub',
+            'images_pushed': True,
+        }
+
+    if manifest.get('pushed') is True:
+        tag_prefix = str(manifest.get('tag_prefix') or '').strip()
+        expected_tag = f'{tag_prefix}/datahub-server:{version}'
+        images = manifest.get('images') or []
+        record = next((item for item in images if item.get('image') == expected_tag), None)
+        if record is None:
+            raise SystemExit(f'Release manifest marks pushed=true but {expected_tag!r} is missing')
+        repo_digest = str(record.get('repo_digest') or '').strip()
+        if not DIGEST_RE.fullmatch(repo_digest):
+            raise SystemExit(f'Image {expected_tag!r} is missing a valid pushed repo_digest')
+        return {
+            'image_ref': f'{tag_prefix}/datahub-server',
+            'image_tag': version,
+            'image_digest': repo_digest,
+            'digest_source': 'ghcr',
+            'images_pushed': True,
+        }
+
+    return {
+        'image_ref': str(manifest.get('platform_repo') or '').strip() or f'docker.io/{ns}/magicdatahub',
+        'image_tag': version,
+        'image_digest': PLACEHOLDER_DIGEST,
+        'digest_source': 'placeholder',
+        'images_pushed': False,
+    }
+
+
 def parse_plugins(raw_arg: str) -> list[str]:
     selected = []
     for raw in raw_arg.split(','):
@@ -153,7 +268,9 @@ def build_with_prepared_extensions(
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tag-prefix', default='ghcr.io/muidea', help='OCI registry prefix (default: ghcr.io/muidea)')
-    parser.add_argument('--version', required=True, help='release tag (e.g. v0.1.0)')
+    parser.add_argument('--version', help='release tag (e.g. v0.1.0)')
+    parser.add_argument('--resolve-bundle-image', type=Path, help='resolve bundle image ref/tag/digest from release-manifest JSON and exit')
+    parser.add_argument('--dockerhub-namespace', default='muidea', help='default Docker Hub namespace when resolving placeholder image ref')
     parser.add_argument('--profile', choices=['dev', 'release'], default='release')
     parser.add_argument('--target', choices=['all', 'core-only', 'plugins-only'], default='all')
     parser.add_argument('--plugins', default=','.join(PLUGINS), help='comma-separated plugin subset')
@@ -179,6 +296,15 @@ def main():
     parser.add_argument('--push-platform', action='store_true', help='push built --platform-repo image (requires --require-clean)')
     parser.add_argument('--manifest-out', type=Path, help='optional path to write release image digest manifest JSON')
     args = parser.parse_args()
+
+    if args.resolve_bundle_image is not None:
+        manifest_data = json.loads(args.resolve_bundle_image.read_text(encoding='utf-8'))
+        resolved = resolve_bundle_image(manifest_data, args.dockerhub_namespace)
+        print(json.dumps(resolved, indent=2), flush=True)
+        return
+
+    if not args.version:
+        parser.error('--version is required')
 
     assert re.fullmatch(r'[a-z0-9]+(?:[._/-][a-z0-9]+)*', args.tag_prefix), 'invalid registry prefix'
     assert re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}', args.version), 'invalid version tag'
@@ -263,12 +389,23 @@ def main():
         if args.verify:
             verify_platform_image_labels(plan['platform_images'][0])
 
+    pushed_digests: dict[str, str] = {}
     if args.push:
-        for tag in plan['images'] + plan['latest_images']:
+        for tag in plan['images']:
+            pushed_digests[tag] = push_and_capture_digest(tag)
+        for tag in plan['latest_images']:
             run(['docker', 'push', tag])
+    pushed_platform_digests: dict[str, str] = {}
     if args.push_platform:
-        for tag in plan['platform_images'] + plan['platform_latest_images']:
+        for tag in plan['platform_images']:
+            pushed_platform_digests[tag] = push_and_capture_digest(tag)
+        for tag in plan['platform_latest_images']:
             run(['docker', 'push', tag])
+
+    for rec in records:
+        rec['repo_digest'] = pushed_digests.get(rec['image'])
+    for rec in platform_records:
+        rec['repo_digest'] = pushed_platform_digests.get(rec['image'])
 
     summary = {
         'tag_prefix': args.tag_prefix,

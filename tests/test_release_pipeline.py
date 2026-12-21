@@ -15,6 +15,7 @@ import tempfile
 import textwrap
 import unittest
 import urllib.request
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = ROOT / 'scripts'
@@ -620,6 +621,7 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
                     'INPUT_PUSH': 'false',
                     'INPUT_REGISTRY': 'both',
                     'INPUT_EXT_BASE_URL': '',
+                    'INPUT_PUBLISH_GITHUB_RELEASE': 'false',
                 })
                 env.update(extra_env)
                 proc = subprocess.run(
@@ -651,6 +653,12 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
         self.assertEqual(master_out['push'], 'true')
         self.assertEqual(master_out['push_ghcr'], 'true')
         self.assertEqual(master_out['push_dockerhub'], 'true')
+        self.assertEqual(master_out['bundle_version'], '0.2.1')
+        self.assertEqual(master_out['release_tag'], '')
+        self.assertEqual(master_out['has_release_version'], 'false')
+        self.assertEqual(master_out['is_prerelease'], 'false')
+        self.assertEqual(master_out['package_bundle'], 'true')
+        self.assertEqual(master_out['publish_github_release'], 'false')
         self.assertIn('pg_adapter', master_out['ext_keys'].split(','))
 
         tag_out = run_plan({
@@ -664,6 +672,12 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
         self.assertEqual(tag_out['push'], 'true')
         self.assertEqual(tag_out['push_ghcr'], 'true')
         self.assertEqual(tag_out['push_dockerhub'], 'true')
+        self.assertEqual(tag_out['bundle_version'], '0.2.0')
+        self.assertEqual(tag_out['release_tag'], 'v0.2.0')
+        self.assertEqual(tag_out['has_release_version'], 'true')
+        self.assertEqual(tag_out['is_prerelease'], 'false')
+        self.assertEqual(tag_out['package_bundle'], 'true')
+        self.assertEqual(tag_out['publish_github_release'], 'true')
         self.assertIn('pg_adapter', tag_out['ext_keys'].split(','))
 
         rc_out = run_plan({
@@ -674,6 +688,12 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
         self.assertEqual(rc_out['also_latest'], 'false')
         self.assertEqual(rc_out['push_ghcr'], 'true')
         self.assertEqual(rc_out['push_dockerhub'], 'true')
+        self.assertEqual(rc_out['bundle_version'], '0.2.0')
+        self.assertEqual(rc_out['release_tag'], 'v0.2.0-rc.1')
+        self.assertEqual(rc_out['has_release_version'], 'true')
+        self.assertEqual(rc_out['is_prerelease'], 'true')
+        self.assertEqual(rc_out['package_bundle'], 'true')
+        self.assertEqual(rc_out['publish_github_release'], 'true')
 
         dry_out = run_plan({
             'EVENT_NAME': 'workflow_dispatch',
@@ -685,6 +705,26 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
         self.assertEqual(dry_out['push'], 'false')
         self.assertEqual(dry_out['push_ghcr'], 'false')
         self.assertEqual(dry_out['push_dockerhub'], 'false')
+        self.assertEqual(dry_out['bundle_version'], '0.2.1')
+        self.assertEqual(dry_out['has_release_version'], 'false')
+        self.assertEqual(dry_out['package_bundle'], 'true')
+        self.assertEqual(dry_out['publish_github_release'], 'false')
+
+        manual_rel_out = run_plan({
+            'EVENT_NAME': 'workflow_dispatch',
+            'REF_TYPE': 'branch',
+            'REF_NAME': 'master',
+            'INPUT_VERSION': '0.2.1',
+            'INPUT_TARGET': 'core-only',
+            'INPUT_PUSH': 'true',
+            'INPUT_PUBLISH_GITHUB_RELEASE': 'true',
+        })
+        self.assertEqual(manual_rel_out['bundle_version'], '0.2.1')
+        self.assertEqual(manual_rel_out['release_tag'], 'v0.2.1')
+        self.assertEqual(manual_rel_out['has_release_version'], 'true')
+        self.assertEqual(manual_rel_out['is_prerelease'], 'false')
+        self.assertEqual(manual_rel_out['package_bundle'], 'true')
+        self.assertEqual(manual_rel_out['publish_github_release'], 'true')
 
         dh_core = run_plan({
             'EVENT_NAME': 'workflow_dispatch',
@@ -699,6 +739,7 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
         self.assertEqual(dh_core['push'], 'true')
         self.assertEqual(dh_core['push_ghcr'], 'false')
         self.assertEqual(dh_core['push_dockerhub'], 'true')
+        self.assertEqual(dh_core['package_bundle'], 'true')
 
         ghcr_only = run_plan({
             'EVENT_NAME': 'workflow_dispatch',
@@ -710,6 +751,7 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
         self.assertEqual(ghcr_only['push'], 'true')
         self.assertEqual(ghcr_only['push_ghcr'], 'true')
         self.assertEqual(ghcr_only['push_dockerhub'], 'false')
+        self.assertEqual(ghcr_only['package_bundle'], 'true')
 
         both_plugins = run_plan({
             'EVENT_NAME': 'workflow_dispatch',
@@ -723,6 +765,8 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
         self.assertEqual(both_plugins['push'], 'true')
         self.assertEqual(both_plugins['push_ghcr'], 'true')
         self.assertEqual(both_plugins['push_dockerhub'], 'false')
+        self.assertEqual(both_plugins['package_bundle'], 'false')
+        self.assertEqual(both_plugins['publish_github_release'], 'false')
 
         run_plan(
             {
@@ -733,6 +777,18 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
                 'INPUT_PLUGINS': 'sqlserver',
                 'INPUT_PUSH': 'true',
                 'INPUT_REGISTRY': 'dockerhub',
+            },
+            expect_fail=True,
+        )
+
+        run_plan(
+            {
+                'EVENT_NAME': 'workflow_dispatch',
+                'REF_TYPE': 'branch',
+                'REF_NAME': 'master',
+                'INPUT_TARGET': 'plugins-only',
+                'INPUT_PLUGINS': 'sqlserver',
+                'INPUT_PUBLISH_GITHUB_RELEASE': 'true',
             },
             expect_fail=True,
         )
@@ -752,6 +808,217 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
             sources['extensions']['pg_adapter']['path'],
             'v2.0.0/linux_amd64/pg_adapter.duckdb_extension',
         )
+
+    def test_parse_push_digest_and_extract_repo_digest(self):
+        dh_digest = 'sha256:' + 'a' * 64
+        ghcr_digest = 'sha256:' + 'b' * 64
+        push_out = '\n'.join([
+            'The push refers to repository [docker.io/muidea/magicdatahub]',
+            'abcdef123456: Pushed',
+            f'v0.2.1: digest: {dh_digest} size: 2210',
+        ])
+        self.assertEqual(RELEASE_IMAGES.parse_push_digest(push_out), dh_digest)
+        self.assertIsNone(RELEASE_IMAGES.parse_push_digest('no digest line here'))
+
+        self.assertEqual(
+            RELEASE_IMAGES.extract_repo_digest(
+                'docker.io/muidea/magicdatahub:v0.2.1',
+                [f'muidea/magicdatahub@{dh_digest}'],
+            ),
+            dh_digest,
+        )
+        self.assertEqual(
+            RELEASE_IMAGES.extract_repo_digest(
+                'docker.io/muidea/magicdatahub:v0.2.1',
+                [f'docker.io/muidea/magicdatahub@{dh_digest}'],
+            ),
+            dh_digest,
+        )
+        self.assertEqual(
+            RELEASE_IMAGES.extract_repo_digest(
+                'ghcr.io/muidea/datahub-server:v0.2.1',
+                [f'ghcr.io/muidea/datahub-server@{ghcr_digest}'],
+            ),
+            ghcr_digest,
+        )
+        self.assertIsNone(
+            RELEASE_IMAGES.extract_repo_digest(
+                'docker.io/muidea/magicdatahub:v0.2.1',
+                [f'other/repo@{dh_digest}', 'muidea/magicdatahub@sha256:nothex'],
+            )
+        )
+
+    def test_resolve_bundle_image_and_cli(self):
+        dh_digest = 'sha256:' + '1' * 64
+        ghcr_digest = 'sha256:' + '2' * 64
+        dh_manifest = {
+            'tag_prefix': 'ghcr.io/muidea',
+            'platform_repo': 'docker.io/muidea/magicdatahub',
+            'version': 'v0.2.1',
+            'target': 'all',
+            'pushed': True,
+            'pushed_platform': True,
+            'images': [
+                {'image': 'ghcr.io/muidea/datahub-server:v0.2.1', 'repo_digest': ghcr_digest},
+            ],
+            'platform_images': [
+                {'image': 'docker.io/muidea/magicdatahub:v0.2.1', 'repo_digest': dh_digest},
+            ],
+        }
+        self.assertEqual(
+            RELEASE_IMAGES.resolve_bundle_image(dh_manifest),
+            {
+                'image_ref': 'docker.io/muidea/magicdatahub',
+                'image_tag': 'v0.2.1',
+                'image_digest': dh_digest,
+                'digest_source': 'dockerhub',
+                'images_pushed': True,
+            },
+        )
+
+        ghcr_manifest = dict(dh_manifest, pushed_platform=False, platform_images=[])
+        self.assertEqual(
+            RELEASE_IMAGES.resolve_bundle_image(ghcr_manifest),
+            {
+                'image_ref': 'ghcr.io/muidea/datahub-server',
+                'image_tag': 'v0.2.1',
+                'image_digest': ghcr_digest,
+                'digest_source': 'ghcr',
+                'images_pushed': True,
+            },
+        )
+
+        dry_manifest = dict(dh_manifest, pushed=False, pushed_platform=False, platform_repo=None)
+        self.assertEqual(
+            RELEASE_IMAGES.resolve_bundle_image(dry_manifest, dockerhub_namespace='MyOrg'),
+            {
+                'image_ref': 'docker.io/myorg/magicdatahub',
+                'image_tag': 'v0.2.1',
+                'image_digest': RELEASE_IMAGES.PLACEHOLDER_DIGEST,
+                'digest_source': 'placeholder',
+                'images_pushed': False,
+            },
+        )
+
+        missing_digest = dict(
+            dh_manifest,
+            platform_images=[{'image': 'docker.io/muidea/magicdatahub:v0.2.1', 'repo_digest': None}],
+        )
+        with self.assertRaises(SystemExit):
+            RELEASE_IMAGES.resolve_bundle_image(missing_digest)
+
+        with self.assertRaises(SystemExit):
+            RELEASE_IMAGES.resolve_bundle_image(dict(dh_manifest, target='plugins-only'))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            mf = Path(tmp) / 'release-manifest.json'
+            mf.write_text(json.dumps(dh_manifest), encoding='utf-8')
+            proc = subprocess.run(
+                [sys.executable, '-B', str(ROOT / 'scripts/release-images.py'), '--resolve-bundle-image', str(mf)],
+                cwd=ROOT,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(json.loads(proc.stdout)['image_digest'], dh_digest)
+
+    def test_workflows_wire_magicplatform_bundle_packaging(self):
+        rel_doc = self._load_yaml(ROOT / '.github/workflows/release-images.yml')
+        self.assertIsInstance(rel_doc, dict)
+        on_cfg = rel_doc.get('on') or rel_doc.get(True) or rel_doc.get('true')
+        pub_input = on_cfg['workflow_dispatch']['inputs']['publish_github_release']
+        self.assertEqual(pub_input['type'], 'boolean')
+        self.assertEqual(pub_input['default'], False)
+
+        plan_outputs = rel_doc['jobs']['plan']['outputs']
+        for key in (
+            'bundle_version',
+            'release_tag',
+            'has_release_version',
+            'is_prerelease',
+            'package_bundle',
+            'publish_github_release',
+        ):
+            self.assertIn(key, plan_outputs)
+
+        bundle_job = rel_doc['jobs']['package-magicplatform-bundle']
+        self.assertEqual(bundle_job['needs'], ['plan', 'package-and-verify'])
+        self.assertEqual(bundle_job['if'], "needs.plan.outputs.package_bundle == 'true'")
+        self.assertEqual(bundle_job['permissions'], {'contents': 'write'})
+        step_uses = [s['uses'] for s in bundle_job['steps'] if 'uses' in s]
+        for ref in step_uses:
+            self.assertRegex(ref, r'@[0-9a-f]{40}$', ref)
+        self.assertTrue(any('actions/upload-artifact@' in ref for ref in step_uses))
+        rel_step = next(s for s in bundle_job['steps'] if s.get('name') == 'Create or update GitHub Release')
+        self.assertEqual(rel_step['if'], "steps.bundle.outputs.should_create_release == 'true'")
+        self.assertIn('gh release', rel_step['run'])
+
+        verify_doc = self._load_yaml(ROOT / '.github/workflows/verify.yml')
+        self.assertIsInstance(verify_doc, dict)
+        verify_steps = verify_doc['jobs']['source']['steps']
+        bundle_step = next(s for s in verify_steps if s.get('name') == 'Verify magicPlatform native application bundle')
+        self.assertIn('scripts/package-release.sh', bundle_step['run'])
+        self.assertIn('sha256sum -c SHA256SUMS.txt', bundle_step['run'])
+
+    def test_package_release_end_to_end_and_verify_tamper_rejection(self):
+        test_digest = 'sha256:' + 'c' * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / 'out'
+            env = os.environ.copy()
+            env.update({
+                'VERSION': '0.2.9',
+                'IMAGE_REF': 'docker.io/muidea/magicdatahub',
+                'IMAGE_TAG': 'v0.2.9',
+                'IMAGE_DIGEST': test_digest,
+                'OUT_DIR': str(out_dir),
+            })
+            subprocess.run(
+                ['bash', str(ROOT / 'scripts/package-release.sh')],
+                cwd=ROOT,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            zip_path = out_dir / 'magicDataHub-0.2.9-magicplatform-bundle.zip'
+            zip_sha = out_dir / 'magicDataHub-0.2.9-magicplatform-bundle.zip.sha256'
+            cat_path = out_dir / 'authorization-catalog-0.2.9.json'
+            sums_path = out_dir / 'SHA256SUMS.txt'
+            for path in (zip_path, zip_sha, cat_path, sums_path):
+                self.assertTrue(path.is_file(), f'missing {path}')
+            subprocess.run(['sha256sum', '-c', 'SHA256SUMS.txt'], cwd=out_dir, check=True, capture_output=True)
+
+            with zipfile.ZipFile(zip_path, 'r') as zf:
+                self.assertEqual(len(zf.namelist()), 9)
+                img_doc = json.loads(zf.read('release/image.json').decode('utf-8'))
+                rel_doc = json.loads(zf.read('release/release.json').decode('utf-8'))
+                nr_doc = json.loads(zf.read('deployment/native-runtime.json').decode('utf-8'))
+                zip_cat = zf.read('release/authorization-catalog.json')
+
+            self.assertEqual(img_doc['reference'], 'docker.io/muidea/magicdatahub')
+            self.assertEqual(img_doc['tag'], 'v0.2.9')
+            self.assertEqual(img_doc['digest'], test_digest)
+            self.assertEqual(rel_doc['version'], '0.2.9')
+            self.assertEqual(rel_doc['imageDigest'], test_digest)
+            self.assertEqual(nr_doc['components'][0]['image']['digest'], test_digest)
+            self.assertEqual(cat_path.read_bytes(), zip_cat)
+
+            tampered = out_dir / 'tampered.zip'
+            with zipfile.ZipFile(zip_path, 'r') as src_zf, zipfile.ZipFile(tampered, 'w', compression=zipfile.ZIP_DEFLATED) as dst_zf:
+                for info in src_zf.infolist():
+                    data = src_zf.read(info.filename)
+                    if info.filename == 'deployment/native-runtime.json':
+                        doc = json.loads(data.decode('utf-8'))
+                        doc['components'][0]['image']['digest'] = 'sha256:' + 'd' * 64
+                        data = (json.dumps(doc, indent=2) + '\n').encode('utf-8')
+                    dst_zf.writestr(info, data)
+            proc = subprocess.run(
+                ['bash', str(ROOT / 'scripts/verify-magicplatform-bundle.sh'), str(tampered)],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(proc.returncode, 0)
 
 
 if __name__ == '__main__':

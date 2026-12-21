@@ -132,6 +132,57 @@ scopes = {b["scope"] for e in cat.get("entries") or [] for b in e.get("bindings"
 if len(scopes) != 10:
     fail(f"expected 10 catalog scopes, got {len(scopes)}")
 
+app_doc = decode_strict(
+    files["deployment/app.json"],
+    {"sourceApplicationRef", "apiVersion", "applicationRef", "releaseRef", "runtime"},
+    "deployment/app.json",
+)
+if app_doc.get("apiVersion") != "magic.application/v1" or app_doc.get("applicationRef") != app_ref:
+    fail("deployment/app.json apiVersion/applicationRef invalid")
+if app_doc.get("releaseRef") != {"application": "magicDataHub", "version": rel_ver}:
+    fail("deployment/app.json releaseRef mismatch")
+rt = app_doc.get("runtime") or {}
+if (rt.get("application") or {}).get("icon") != "assets/icon.png":
+    fail("deployment/app.json runtime.application.icon must be 'assets/icon.png'")
+listeners = {item.get("key"): item for item in (rt.get("listeners") or []) if isinstance(item, dict) and item.get("key")}
+if (listeners.get("http") or {}).get("port") != 8080 or (listeners.get("mqtt-ws") or {}).get("port") != 8083:
+    fail("deployment/app.json must declare http:8080 and mqtt-ws:8083 listeners")
+dirs = rt.get("directories") or {}
+if dirs != {"config": "/var/app/config", "data": "/var/app/data", "log": "/var/app/log", "temp": "/var/app/temp"}:
+    fail(f"deployment/app.json directories invalid: {dirs!r}")
+reserved_cfg = {
+    "baseservice",
+    "casservice",
+    "fileservice",
+    "image",
+    "listeners",
+    "applicationinfo",
+    "deployment",
+    "authorization",
+    "runtimeconfiguration",
+    "runtimedirectories",
+    "runtime",
+    "runtimeinstanceid",
+    "runtimeinstanceincarnation",
+}
+sensitive_markers = ("secret", "password", "credential", "privatekey", "accesskey")
+def check_cfg(obj, top=True):
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            kl = k.strip().lower()
+            if not kl:
+                fail("empty configuration key")
+            if top and (kl.startswith("runtime.") or kl in reserved_cfg):
+                fail(f"deployment/app.json configuration contains installer-owned key: {k!r}")
+            norm = kl.replace("_", "").replace("-", "").replace(".", "").replace(" ", "")
+            if any(m in norm for m in sensitive_markers) or norm == "token" or norm.endswith("token") or norm.startswith("tokenfile"):
+                fail(f"deployment/app.json configuration contains sensitive key: {k!r}")
+            check_cfg(v, top=False)
+    elif isinstance(obj, list):
+        for item in obj:
+            check_cfg(item, top=False)
+check_cfg(rt.get("configuration") or {}, top=True)
+
 nr = decode_strict(
     files["deployment/native-runtime.json"],
     {"apiVersion", "singleton", "installationScope", "applicationRef", "parameters", "components", "volumes", "dependencies", "ingressTargets", "identityBindings"},
@@ -148,6 +199,20 @@ if not comp or comp.get("key") != "datahub" or comp.get("readOnly") is not True 
     fail("datahub component hardening invalid")
 if comp.get("stopGracePeriodSeconds") != 60:
     fail(f"datahub component stopGracePeriodSeconds must be 60, got {comp.get('stopGracePeriodSeconds')!r}")
+if comp.get("user") != "65532:65532":
+    fail(f"datahub component user must be '65532:65532', got {comp.get('user')!r}")
+if "ALL" not in (comp.get("capDrop") or []):
+    fail("datahub component must declare capDrop including 'ALL'")
+if comp.get("networkScope") != "bridge":
+    fail(f"datahub component networkScope must be 'bridge', got {comp.get('networkScope')!r}")
+expected_comp_image = {
+    "apiVersion": img["apiVersion"],
+    "reference": img["reference"],
+    "tag": img["tag"],
+    "digest": img["digest"],
+}
+if comp.get("image") != expected_comp_image:
+    fail("datahub component image must match release/image.json")
 ports = {p["key"]: p for p in comp.get("ports") or []}
 if ports["pgwire"].get("hostPortParameterRef") != "pgwire-host-port" or ports["mqtt"].get("hostPortParameterRef") != "mqtt-host-port":
     fail("tcp ports must bind optional hostPortParameterRef")
@@ -163,17 +228,55 @@ if gw.get("contract") != "magic.gateway/v1" or gw.get("operations") != ["mqtt-au
 for sk in ("secret-pgwire-tls-cert", "secret-pgwire-tls-key"):
     if (deps.get(sk) or {}).get("required") is not False:
         fail(f"{sk} must be optional secret")
+ing_targets = nr.get("ingressTargets") or []
+if ing_targets != [
+    {"listenerKey": "http", "componentRef": "datahub", "portRef": "http"},
+    {"listenerKey": "mqtt-ws", "componentRef": "datahub", "portRef": "mqtt-ws"},
+]:
+    fail(f"ingressTargets must expose datahub http and mqtt-ws, got {ing_targets!r}")
+id_bindings = nr.get("identityBindings") or []
+if id_bindings != [
+    {
+        "key": "datahub-service",
+        "runtimeBinding": "identity-datahub-service",
+        "credentialRef": "identity-datahub-service",
+        "consumers": ["datahub"],
+    }
+]:
+    fail(f"identityBindings invalid: {id_bindings!r}")
 
 orch = decode_strict(files["orchestration.json"], {"apiVersion", "applicationRef", "authorization", "ingresses", "services"}, "orchestration.json")
-if orch.get("apiVersion") != "magic.deployment-orchestration/v1" or orch.get("services") != []:
+if orch.get("apiVersion") != "magic.deployment-orchestration/v1" or orch.get("applicationRef") != app_ref or orch.get("services") != []:
     fail("orchestration.json invalid")
+auth = orch.get("authorization") or {}
+if auth.get("namespaceKey") != "target" or auth.get("accounts") != [] or auth.get("profiles") != [] or auth.get("runtimeSecurityBindings") != []:
+    fail("orchestration.json authorization accounts/profiles/bindings invalid")
 ings = {i["key"]: i for i in orch.get("ingresses") or []}
 if set(ings.keys()) != {"portal", "mqtt-ws"} or ings["portal"]["pathPrefix"] != "/datahub" or ings["mqtt-ws"]["pathPrefix"] != "/mqtt":
     fail("orchestration.json ingresses must be static /datahub and /mqtt")
-roles = {r["key"]: r for r in (orch.get("authorization") or {}).get("roles") or []}
-for rk in ("datahub-tenant-viewer", "datahub-tenant-operator", "datahub-platform-admin", "identity-datahub-service"):
+roles = {r["key"]: r for r in auth.get("roles") or []}
+for rk in ("datahub-tenant-viewer", "datahub-tenant-operator", "datahub-platform-admin"):
     if rk not in roles:
         fail(f"missing role {rk}")
+    refs = (roles[rk].get("privilegeSource") or {}).get("refs") or []
+    unknown = sorted(set(refs) - scopes)
+    if not refs or unknown:
+        fail(f"orchestration.json role {rk!r} unknown scopes {unknown}")
+svc_role = roles.get("identity-datahub-service") or {}
+if svc_role.get("subjectKinds") != ["service"] or svc_role.get("humanAssignable") is not False:
+    fail("orchestration.json service role identity-datahub-service invalid")
+identities = auth.get("identities") or []
+if (
+    len(identities) != 1
+    or identities[0].get("key") != id_bindings[0]["key"]
+    or identities[0].get("runtimeBinding") != id_bindings[0]["runtimeBinding"]
+    or identities[0].get("credentialRef") != id_bindings[0]["credentialRef"]
+):
+    fail("orchestration.json identities must match native-runtime.json identityBindings")
 
-print(f"Verified magicDataHub magic.deployment-package/v1 zip: version={rel_ver}, entries={len(files)}, scopes={len(scopes)}, catalog={cat_hex}")
+print(
+    f"Verified magicDataHub magic.deployment-package/v1 zip: version={rel_ver}, "
+    f"entries={len(files)}, scopes={len(scopes)}, "
+    f"image={img['reference']}:{img['tag']} ({img['digest']}), catalog={cat_hex}"
+)
 PY

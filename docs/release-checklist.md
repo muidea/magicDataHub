@@ -59,18 +59,18 @@
    ```
 3. **仓库 Secrets 与触发模式**：
    - 发布至 Docker Hub 需要在 GitHub 仓库或组织 Secrets 中配置与 `magicRunner` / `magicBase` / `magicCas` / `magicFile` / `magicWebPortal` 一致的 `DOCKER_USERNAME` 与 `DOCKER_PASSWORD`；推送至 `ghcr.io/muidea` 使用工作流内置 `GITHUB_TOKEN`。
-   - **自动开发主干构建（`push` 至 `master`）**：自动以 `target=core-only`、`version=master`、`profile=release` 构建并验证 3 个核心镜像，门禁全绿后发布 `ghcr.io/muidea/{mqtt-server,fedengine-server,datahub-server}:master` 及 `docker.io/muidea/magicdatahub:master`（不覆盖 `:latest`）。
+   - **自动开发主干构建（`push` 至 `master`）**：自动以 `target=core-only`、`version=master`、`profile=release` 构建并验证 3 个核心镜像，门禁全绿后发布 `ghcr.io/muidea/{mqtt-server,fedengine-server,datahub-server}:master` 及 `docker.io/muidea/magicdatahub:master`（不覆盖 `:latest`），并由 `package-magicplatform-bundle` 任务打包携带已推送镜像 manifest digest 的 `magicDataHub-<version>-magicplatform-bundle` Actions Artifact（保留 30 天）。
 4. **预演验证并推送正式发行标签**：
    - 将审核后的改动提交并推送至 `origin master`；
    - 如需先预演不推送，或在手动触发时限定目标仓库，可在 GitHub Actions 手动运行 `Release Core and Plugin Images`（`workflow_dispatch`）：
-     - 预演验证：`target=all`，`profile=release`，`push=false`（若商业 ODBC 驱动需由默认固定基础镜像替换为独立厂商源，可在仓库 Variables 设置 `MDH_<VENDOR>_ODBC_URL` 与 `MDH_<VENDOR>_ODBC_SHA256`）；
+     - 预演验证：`target=all`，`profile=release`，`push=false`（若商业 ODBC 驱动需由默认固定基础镜像替换为独立厂商源，可在仓库 Variables 设置 `MDH_<VENDOR>_ODBC_URL` 与 `MDH_<VENDOR>_ODBC_SHA256`）；若仅需生成并上传原生应用 zip Artifact（不创建 Release），保持 `publish_github_release=false`；若需在手动触发时同步创建/更新 GitHub Release 并挂载 zip 资产，需传入 semver `version` 并勾选 `publish_github_release=true`（仅支持 `target=all` 或 `core-only`）；
      - 仅发布或补推单个仓库时可通过 `registry` 选择 `both` / `dockerhub` / `ghcr`（`dockerhub` 目标需包含核心镜像构建，即 `target` 为 `all` 或 `core-only`，对应脚本参数 `--platform-repo docker.io/<ns>/magicdatahub --push-platform`）；
-   - 验证无误后推送新发行标签同时发布至 `ghcr.io/muidea` 与 Docker Hub：
+   - 验证无误后推送新发行标签同时发布至 `ghcr.io/muidea`、Docker Hub 与 GitHub Releases：
      ```sh
      git tag vX.Y.Z
      git push origin vX.Y.Z
      ```
-     流水线会自动构筑并验证全部 3 个核心镜像与 5 个插件镜像，全部门禁通过后推送 `ghcr.io/muidea/*:{vX.Y.Z,latest}` 以及 `docker.io/muidea/magicdatahub:{vX.Y.Z,latest}`（预发布标签如 `vX.Y.Z-rc.1` 不打 `:latest`）。随后可在 GitHub Releases 页面为该标签补充发行说明。
+     流水线会自动构筑并验证全部 3 个核心镜像与 5 个插件镜像，全部门禁通过后推送 `ghcr.io/muidea/*:{vX.Y.Z,latest}` 以及 `docker.io/muidea/magicdatahub:{vX.Y.Z,latest}`（预发布标签如 `vX.Y.Z-rc.1` 不打 `:latest`），并自动创建/更新对应 GitHub Release，挂载 `magicDataHub-X.Y.Z-magicplatform-bundle.zip`、`.zip.sha256`、`authorization-catalog-X.Y.Z.json` 与 `SHA256SUMS.txt`（同时上传 Actions Artifact）。下载后可执行 `sha256sum -c SHA256SUMS.txt` 与 `./scripts/verify-magicplatform-bundle.sh magicDataHub-X.Y.Z-magicplatform-bundle.zip` 核验完整性。
 
 ## 3. 本地开发实例迁移说明
 

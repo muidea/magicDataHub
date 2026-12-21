@@ -4,7 +4,16 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-RAW_INPUT_VERSION="${VERSION:-0.2.1}"
+if [[ -z "${VERSION:-}" ]]; then
+  RAW_INPUT_VERSION="$(python3 - <<'PY'
+import pathlib, tomllib
+cargo = tomllib.loads(pathlib.Path('Cargo.toml').read_text(encoding='utf-8'))
+print(cargo['workspace']['package']['version'])
+PY
+)"
+else
+  RAW_INPUT_VERSION="$VERSION"
+fi
 VERSION="${RAW_INPUT_VERSION#v}"
 if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]]; then
   echo "error: VERSION must be 3-segment numeric semver (for example 0.2.1), got: ${RAW_INPUT_VERSION}" >&2

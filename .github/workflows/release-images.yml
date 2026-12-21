@@ -66,6 +66,11 @@ on:
         description: Optional HTTPS base URL overriding extension release downloads
         required: false
         type: string
+      publish_github_release:
+        description: Package and attach magicPlatform native app zip to GitHub Release
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -94,6 +99,12 @@ jobs:
       push: ${{ steps.resolve.outputs.push }}
       push_ghcr: ${{ steps.resolve.outputs.push_ghcr }}
       push_dockerhub: ${{ steps.resolve.outputs.push_dockerhub }}
+      bundle_version: ${{ steps.resolve.outputs.bundle_version }}
+      release_tag: ${{ steps.resolve.outputs.release_tag }}
+      has_release_version: ${{ steps.resolve.outputs.has_release_version }}
+      is_prerelease: ${{ steps.resolve.outputs.is_prerelease }}
+      package_bundle: ${{ steps.resolve.outputs.package_bundle }}
+      publish_github_release: ${{ steps.resolve.outputs.publish_github_release }}
       checkout_mqtt: ${{ steps.resolve.outputs.checkout_mqtt }}
       checkout_fedengine: ${{ steps.resolve.outputs.checkout_fedengine }}
       extensions_base_url: ${{ steps.resolve.outputs.extensions_base_url }}
@@ -120,6 +131,7 @@ jobs:
           INPUT_PUSH: ${{ inputs.push }}
           INPUT_REGISTRY: ${{ inputs.registry }}
           INPUT_EXT_BASE_URL: ${{ inputs.extensions_base_url }}
+          INPUT_PUBLISH_GITHUB_RELEASE: ${{ inputs.publish_github_release }}
         run: |
           python3 - <<'PY'
           import os, pathlib, re, tomllib
@@ -131,6 +143,10 @@ jobs:
               'hana': 'odbc_catalog',
               'dameng': 'odbc_catalog',
           }
+          SEMVER_3_RE = re.compile(r'^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$')
+          RELEASE_TAG_RE = re.compile(
+              r'^v?((?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8}))(?:-[A-Za-z0-9._-]+)?$'
+          )
 
           if os.environ['EVENT_NAME'] == 'push' and os.environ['REF_TYPE'] == 'tag':
               version = os.environ['REF_NAME']
@@ -141,6 +157,7 @@ jobs:
               push_ghcr = 'true'
               push_dockerhub = 'true'
               ext_base_url = ''
+              publish_github_release = 'true'
           elif os.environ['EVENT_NAME'] == 'push' and os.environ['REF_TYPE'] == 'branch' and os.environ['REF_NAME'] == 'master':
               version = 'master'
               target = 'core-only'
@@ -150,6 +167,7 @@ jobs:
               push_ghcr = 'true'
               push_dockerhub = 'true'
               ext_base_url = ''
+              publish_github_release = 'false'
           else:
               version = os.environ.get('INPUT_VERSION', '').strip() or f"dev-{os.environ['COMMIT_SHA'][:8]}"
               target = os.environ.get('INPUT_TARGET', 'all').strip() or 'all'
@@ -178,6 +196,9 @@ jobs:
               ext_base_url = os.environ.get('INPUT_EXT_BASE_URL', '').strip()
               if ext_base_url:
                   assert ext_base_url.startswith('https://'), 'extensions_base_url must use https://'
+              publish_github_release = 'true' if os.environ.get('INPUT_PUBLISH_GITHUB_RELEASE') == 'true' else 'false'
+              if publish_github_release == 'true' and target == 'plugins-only':
+                  raise AssertionError('publish_github_release requires target all or core-only')
 
           push = 'true' if (push_ghcr == 'true' or push_dockerhub == 'true') else 'false'
 
@@ -193,6 +214,25 @@ jobs:
                       ext_keys.append(ext)
 
           cargo = tomllib.loads(pathlib.Path('Cargo.toml').read_text(encoding='utf-8'))
+          workspace_version = str(cargo.get('workspace', {}).get('package', {}).get('version') or '').strip()
+          assert SEMVER_3_RE.fullmatch(workspace_version), f'invalid Cargo.toml workspace version: {workspace_version}'
+          rel_match = RELEASE_TAG_RE.fullmatch(version)
+          if rel_match:
+              bundle_version = rel_match.group(1)
+              release_tag = version if version.startswith('v') else f'v{version}'
+              has_release_version = 'true'
+              is_prerelease = 'true' if '-' in version else 'false'
+          elif os.environ['EVENT_NAME'] == 'push' and os.environ['REF_TYPE'] == 'tag':
+              bundle_version = workspace_version
+              release_tag = version
+              has_release_version = 'true'
+              is_prerelease = 'true' if '-' in version else 'false'
+          else:
+              bundle_version = workspace_version
+              release_tag = ''
+              has_release_version = 'false'
+              is_prerelease = 'false'
+          package_bundle = 'true' if target in ('all', 'core-only') else 'false'
           deps = cargo.get('workspace', {}).get('dependencies', {})
           checkout_mqtt = 'true' if isinstance(deps.get('modorch-mqtt'), dict) and 'path' in deps['modorch-mqtt'] else 'false'
           checkout_fedengine = 'true' if isinstance(deps.get('modorch-fedengine'), dict) and 'path' in deps['modorch-fedengine'] else 'false'
@@ -208,6 +248,12 @@ jobs:
               'push': push,
               'push_ghcr': push_ghcr,
               'push_dockerhub': push_dockerhub,
+              'bundle_version': bundle_version,
+              'release_tag': release_tag,
+              'has_release_version': has_release_version,
+              'is_prerelease': is_prerelease,
+              'package_bundle': package_bundle,
+              'publish_github_release': publish_github_release,
               'checkout_mqtt': checkout_mqtt,
               'checkout_fedengine': checkout_fedengine,
               'extensions_base_url': ext_base_url,
@@ -489,12 +535,13 @@ jobs:
                   f"pushed_ghcr=`{data['pushed']}`, pushed_dockerhub=`{data.get('pushed_platform', False)}`)"
               ),
               "",
-              "| Image | Size (MiB) | Image ID |",
-              "|---|---:|---|",
+              "| Image | Size (MiB) | Image ID | Repo Digest |",
+              "|---|---:|---|---|",
           ]
           for item in data['images'] + data.get('platform_images', []):
               mib = item['size_bytes'] / (1024 * 1024)
-              lines.append(f"| `{item['image']}` | {mib:.1f} | `{item['id']}` |")
+              repo_digest = item.get('repo_digest') or '-'
+              lines.append(f"| `{item['image']}` | {mib:.1f} | `{item['id']}` | `{repo_digest}` |")
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as fh:
               fh.write('\n'.join(lines) + '\n')
           PY
@@ -505,3 +552,170 @@ jobs:
           path: ${{ runner.temp }}/release-manifest.json
           if-no-files-found: ignore
           retention-days: 30
+
+  package-magicplatform-bundle:
+    name: Package magicPlatform Native App Bundle and Release
+    needs:
+      - plan
+      - package-and-verify
+    if: needs.plan.outputs.package_bundle == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-manifest
+          path: ${{ runner.temp }}/release-manifest
+      - name: Package and verify magicPlatform native app bundle
+        id: bundle
+        env:
+          BUNDLE_VERSION: ${{ needs.plan.outputs.bundle_version }}
+          RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
+          HAS_RELEASE_VERSION: ${{ needs.plan.outputs.has_release_version }}
+          IS_PRERELEASE: ${{ needs.plan.outputs.is_prerelease }}
+          PUBLISH_GITHUB_RELEASE: ${{ needs.plan.outputs.publish_github_release }}
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          MANIFEST_PATH: ${{ runner.temp }}/release-manifest/release-manifest.json
+        run: |
+          RESOLVED_JSON="$RUNNER_TEMP/resolved-bundle-image.json"
+          python3 scripts/release-images.py \
+            --resolve-bundle-image "$MANIFEST_PATH" \
+            --dockerhub-namespace "${DOCKER_USERNAME:-muidea}" \
+            > "$RESOLVED_JSON"
+          eval "$(python3 - "$RESOLVED_JSON" <<'PY'
+          import json, shlex, sys
+          data = json.loads(open(sys.argv[1], encoding='utf-8').read())
+          for env_key, field in (
+              ('IMAGE_REF', 'image_ref'),
+              ('IMAGE_TAG', 'image_tag'),
+              ('IMAGE_DIGEST', 'image_digest'),
+              ('DIGEST_SOURCE', 'digest_source'),
+              ('IMAGES_PUSHED', 'images_pushed'),
+          ):
+              val = data[field]
+              if isinstance(val, bool):
+                  val = 'true' if val else 'false'
+              print(f'{env_key}={shlex.quote(str(val))}')
+          PY
+          )"
+          if [[ "$IMAGES_PUSHED" != "true" ]]; then
+            echo "::warning::Images were not pushed; magicPlatform bundle manifests contain placeholder zero digest."
+          fi
+          if [[ "$PUBLISH_GITHUB_RELEASE" == "true" && "$HAS_RELEASE_VERSION" != "true" ]]; then
+            echo "::warning::Skipping GitHub Release creation because this run did not supply a semver version or v* tag."
+          fi
+          VERSION="$BUNDLE_VERSION" \
+          IMAGE_REF="$IMAGE_REF" \
+          IMAGE_TAG="$IMAGE_TAG" \
+          IMAGE_DIGEST="$IMAGE_DIGEST" \
+          OUT_DIR="dist" \
+          bash scripts/package-release.sh
+
+          CATALOG_DIGEST="sha256:$(sha256sum "dist/authorization-catalog-${BUNDLE_VERSION}.json" | awk '{print $1}')"
+          BUNDLE_SHA256="$(sha256sum "dist/magicDataHub-${BUNDLE_VERSION}-magicplatform-bundle.zip" | awk '{print $1}')"
+          SHOULD_CREATE_RELEASE="false"
+          if [[ "$PUBLISH_GITHUB_RELEASE" == "true" && "$HAS_RELEASE_VERSION" == "true" ]]; then
+            SHOULD_CREATE_RELEASE="true"
+          fi
+          {
+            echo "bundle_version=${BUNDLE_VERSION}"
+            echo "release_tag=${RELEASE_TAG}"
+            echo "image_ref=${IMAGE_REF}"
+            echo "image_tag=${IMAGE_TAG}"
+            echo "image_digest=${IMAGE_DIGEST}"
+            echo "digest_source=${DIGEST_SOURCE}"
+            echo "catalog_digest=${CATALOG_DIGEST}"
+            echo "bundle_sha256=${BUNDLE_SHA256}"
+            echo "should_create_release=${SHOULD_CREATE_RELEASE}"
+            echo "is_prerelease=${IS_PRERELEASE}"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### magicPlatform Native App Bundle (\`magic.deployment-package/v1\`)"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Archive | \`magicDataHub-${BUNDLE_VERSION}-magicplatform-bundle.zip\` |"
+            echo "| Archive SHA-256 | \`${BUNDLE_SHA256}\` |"
+            echo "| Image | \`${IMAGE_REF}:${IMAGE_TAG}\` |"
+            echo "| Image Digest (\`${DIGEST_SOURCE}\`) | \`${IMAGE_DIGEST}\` |"
+            echo "| Authorization Catalog Digest | \`${CATALOG_DIGEST}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload magicPlatform native app bundle artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: magicDataHub-${{ steps.bundle.outputs.bundle_version }}-magicplatform-bundle
+          path: dist/*
+          retention-days: 30
+      - name: Create or update GitHub Release
+        if: steps.bundle.outputs.should_create_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_TYPE: ${{ github.ref_type }}
+          COMMIT_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ steps.bundle.outputs.release_tag }}
+          PKG_VERSION: ${{ steps.bundle.outputs.bundle_version }}
+          IMAGE_REF: ${{ steps.bundle.outputs.image_ref }}
+          IMAGE_TAG: ${{ steps.bundle.outputs.image_tag }}
+          IMAGE_DIGEST: ${{ steps.bundle.outputs.image_digest }}
+          DIGEST_SOURCE: ${{ steps.bundle.outputs.digest_source }}
+          CATALOG_DIGEST: ${{ steps.bundle.outputs.catalog_digest }}
+          IS_PRERELEASE: ${{ steps.bundle.outputs.is_prerelease }}
+        run: |
+          NOTES_FILE="$(mktemp)"
+          trap 'rm -f "$NOTES_FILE"' EXIT
+          cat > "$NOTES_FILE" <<EOF
+          ## magicDataHub ${RELEASE_TAG}
+
+          ### Container Image (\`linux/amd64\`)
+          - **Platform Service (\`magicDataHub\`)**: \`${IMAGE_REF}:${IMAGE_TAG}\`
+            - Digest (\`${DIGEST_SOURCE}\`): \`${IMAGE_DIGEST}\`
+
+          ### magicPlatform Native Application Package (\`magic.deployment-package/v1\`)
+          - Archive: \`magicDataHub-${PKG_VERSION}-magicplatform-bundle.zip\`
+            - \`package.json\`, \`checksums.json\`, \`orchestration.json\`
+            - \`release/\`: \`release.json\`, \`image.json\`, \`authorization-catalog.json\`
+            - \`deployment/\`: \`app.json\`, \`native-runtime.json\`
+            - \`assets/icon.png\`
+          - \`authorizationCatalogDigest\`: \`${CATALOG_DIGEST}\`
+
+          ### Verification
+          \`\`\`bash
+          sha256sum -c SHA256SUMS.txt
+          ./scripts/verify-magicplatform-bundle.sh magicDataHub-${PKG_VERSION}-magicplatform-bundle.zip
+          \`\`\`
+          EOF
+
+          ASSETS=(
+            "dist/magicDataHub-${PKG_VERSION}-magicplatform-bundle.zip"
+            "dist/magicDataHub-${PKG_VERSION}-magicplatform-bundle.zip.sha256"
+            "dist/authorization-catalog-${PKG_VERSION}.json"
+            "dist/SHA256SUMS.txt"
+          )
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            EDIT_ARGS=(--notes-file "$NOTES_FILE")
+            if [[ "$IS_PRERELEASE" == "true" ]]; then
+              EDIT_ARGS+=(--prerelease)
+            else
+              EDIT_ARGS+=(--prerelease=false)
+            fi
+            gh release edit "$RELEASE_TAG" "${EDIT_ARGS[@]}"
+            gh release upload "$RELEASE_TAG" "${ASSETS[@]}" --clobber
+          else
+            CREATE_ARGS=(--title "magicDataHub ${RELEASE_TAG}" --notes-file "$NOTES_FILE")
+            if [[ "$REF_TYPE" != "tag" ]]; then
+              CREATE_ARGS+=(--target "$COMMIT_SHA")
+            fi
+            if [[ "$IS_PRERELEASE" == "true" ]]; then
+              CREATE_ARGS+=(--prerelease)
+            fi
+            gh release create "$RELEASE_TAG" "${ASSETS[@]}" "${CREATE_ARGS[@]}"
+          fi
