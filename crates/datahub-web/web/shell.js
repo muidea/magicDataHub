@@ -113,7 +113,10 @@ async function ensureAuthenticated(caps) {
     $('#auth-token-input').value = '';
     dialog.showModal();
     const form = $('#auth-form');
-    form.onsubmit = async event => {
+    if (form._mdhAuthSubmit) {
+      form.removeEventListener('submit', form._mdhAuthSubmit);
+    }
+    const handleSubmit = async event => {
       event.preventDefault();
       const token = $('#auth-token-input').value.trim();
       if (!token) return;
@@ -125,6 +128,8 @@ async function ensureAuthenticated(caps) {
           return;
         }
         saveToken(token);
+        form.removeEventListener('submit', handleSubmit);
+        delete form._mdhAuthSubmit;
         dialog.close();
         resolve(me);
       } catch {
@@ -132,6 +137,8 @@ async function ensureAuthenticated(caps) {
         $('#auth-error').hidden = false;
       }
     };
+    form._mdhAuthSubmit = handleSubmit;
+    form.addEventListener('submit', handleSubmit);
   });
 }
 
