@@ -13,6 +13,7 @@ import sys
 import tarfile
 import tempfile
 import textwrap
+import tomllib
 import unittest
 import urllib.request
 import zipfile
@@ -641,6 +642,8 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
                     parsed[key] = val
                 return parsed
 
+        workspace_version = tomllib.loads((ROOT / 'Cargo.toml').read_text(encoding='utf-8'))['workspace']['package']['version']
+
         master_out = run_plan({
             'EVENT_NAME': 'push',
             'REF_TYPE': 'branch',
@@ -653,7 +656,7 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
         self.assertEqual(master_out['push'], 'true')
         self.assertEqual(master_out['push_ghcr'], 'true')
         self.assertEqual(master_out['push_dockerhub'], 'true')
-        self.assertEqual(master_out['bundle_version'], '0.2.1')
+        self.assertEqual(master_out['bundle_version'], workspace_version)
         self.assertEqual(master_out['release_tag'], '')
         self.assertEqual(master_out['has_release_version'], 'false')
         self.assertEqual(master_out['is_prerelease'], 'false')
@@ -705,7 +708,7 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
         self.assertEqual(dry_out['push'], 'false')
         self.assertEqual(dry_out['push_ghcr'], 'false')
         self.assertEqual(dry_out['push_dockerhub'], 'false')
-        self.assertEqual(dry_out['bundle_version'], '0.2.1')
+        self.assertEqual(dry_out['bundle_version'], workspace_version)
         self.assertEqual(dry_out['has_release_version'], 'false')
         self.assertEqual(dry_out['package_bundle'], 'true')
         self.assertEqual(dry_out['publish_github_release'], 'false')

@@ -14,7 +14,7 @@ This directory defines the portable `magic.deployment-package/v1` `.zip` assets 
 ```bash
 # Build portable magicPlatform zip only (defaults VERSION from Cargo.toml)
 OUT_DIR=/tmp/mdh-bundle bash scripts/package-magicplatform-bundle.sh
-bash scripts/verify-magicplatform-bundle.sh /tmp/mdh-bundle/magicDataHub-0.2.1-magicplatform-bundle.zip
+bash scripts/verify-magicplatform-bundle.sh /tmp/mdh-bundle/magicDataHub-0.3.0-magicplatform-bundle.zip
 
 # Build full release bundle assets (zip, .zip.sha256, authorization-catalog, SHA256SUMS.txt)
 OUT_DIR=dist bash scripts/package-release.sh

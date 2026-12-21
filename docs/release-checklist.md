@@ -4,9 +4,18 @@
 
 ## 1. 线上发行基线档案
 
-### 当前 `master` / `v0.2.1` 锁定基线（全栈升级 `modorch v0.0.4` / `modorch-mqtt v0.1.1` / `modorch-fedengine v0.1.1`）
+### 当前 `master` / `v0.3.0` 锁定基线（路线 B 可移植单例原生包 + Actions `.zip` 发布）
 
-- **Workspace 版本**：`0.2.1`（[Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L6)）
+- **Workspace 版本**：`0.3.0`（[Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L6)）
+- **固定上游 Git revision**（见 [Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L13-L16)）：
+  - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
+  - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
+  - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `698f42c1f47c32e3088dc5ec9463e20d8a306413`（`v0.1.1`）
+- **主要交付内容**：路线 B 彻底去内置化可移植单例原生应用包（`singleton: true` + `installationScope: "platform"`）、CAS RS256 JWKS 鉴权与独立 `/datahub` SPA、移除退役 `dataIntegration` 发布标签并统一 `60s` 优雅停机、集成 `pg_adapter v2.0.0`（[sources.json](~/codespace/magicDataHub/scripts/acceptance/sources.json)），并通过 GitHub Actions `package-magicplatform-bundle` 任务自动产出并挂载 `magicDataHub-0.3.0-magicplatform-bundle.zip` 至 Actions Artifact 与 GitHub Release。
+
+### 已发布的 `v0.2.1` 基线（全栈升级 `modorch v0.0.4` / `modorch-mqtt v0.1.1` / `modorch-fedengine v0.1.1`）
+
+- **Workspace 版本**：`0.2.1`
 - **固定上游 Git revision**（见 [Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L13-L16)）：
   - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
   - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
