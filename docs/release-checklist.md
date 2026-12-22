@@ -4,9 +4,18 @@
 
 ## 1. 线上发行基线档案
 
-### 当前 `master` / `v0.3.1` 锁定基线（声明式安装 DSL + 统一向导适配 + 顶层校验入口）
+### 当前 `master` / `v0.3.2` 锁定基线（原生应用无托管库声明 + 集成容器 MQTT 启动修复 + CI 镜像 Tag 规范化）
 
-- **Workspace 版本**：`0.3.1`（[Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L6)）
+- **Workspace 版本**：`0.3.2`（[Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L6)）
+- **固定上游 Git revision**（见 [Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L13-L16)）：
+  - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
+  - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
+  - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `698f42c1f47c32e3088dc5ec9463e20d8a306413`（`v0.1.1`）
+- **主要交付内容**：`app.json` 明确声明 `"storageRequired": false`（对齐原生应用无托管业务库契约）；修复 `config/container/integrated/mqtt.toml` 缺失 `allow_public_listener_without_tls = true` 导致的集成容器启动失败并补充 `datahub-mqtt` 单测与 `integrated_mode` 集成回归测试；`release-images.yml` 手动 `workflow_dispatch` 语义化版本统一规范为 `v` 前缀标签，同步刷新 `magicDataHub-0.3.2-magicplatform-bundle.zip`。
+
+### 已发布的 `v0.3.1` 基线（声明式安装 DSL + 统一向导适配 + 顶层校验入口）
+
+- **Workspace 版本**：`0.3.1`
 - **固定上游 Git revision**（见 [Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L13-L16)）：
   - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
   - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
