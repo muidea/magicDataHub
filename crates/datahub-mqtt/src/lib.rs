@@ -248,3 +248,32 @@ pub fn build_cas_auth(rt: &PlatformRuntime) -> Result<CasRuntimeAuth> {
         gateway_token_client,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn container_integrated_mqtt_profile_validates_non_loopback_listeners() {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../config/container/integrated/mqtt.toml")
+            .canonicalize()
+            .unwrap();
+        let document = read_document(&path, MAX_MQTT_TOML_BYTES).unwrap();
+        let parsed = MqttTomlConfig::parse(&document, path.parent().unwrap(), None).unwrap();
+        let config = parsed.into_core_config().expect("enabled MQTT Core");
+        assert!(config.validate().is_ok());
+        assert!(!config.anonymous_access);
+        assert!(config.allow_public_listener_without_tls);
+        assert_eq!(
+            config.auth.as_ref().map(|a| a.component.as_str()),
+            Some(auth::AUTH_COMPONENT_ID)
+        );
+        assert_eq!(config.listener, "0.0.0.0:1883".parse().unwrap());
+        assert_eq!(
+            config.websocket.as_ref().and_then(|w| w.listener),
+            Some("0.0.0.0:8083".parse().unwrap())
+        );
+    }
+}

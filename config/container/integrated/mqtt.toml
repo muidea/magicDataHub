@@ -7,6 +7,7 @@ max_sessions = 256
 
 [mqtt.security]
 anonymous_access = false
+allow_public_listener_without_tls = true
 
 [mqtt.auth]
 enabled = true

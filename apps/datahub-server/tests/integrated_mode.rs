@@ -753,3 +753,129 @@ async fn integrated_datahub_subpath_cas_jwt_sql_templates_and_b2_mqtt() -> Resul
     cas_task.abort();
     Ok(())
 }
+
+#[test]
+fn container_integrated_profile_passes_full_composition_check() -> Result<()> {
+    struct TempDirGuard(PathBuf);
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let temp = TempDirGuard(
+        std::env::temp_dir().join(format!("mdh-container-integrated-{}", std::process::id())),
+    );
+    let _ = std::fs::remove_dir_all(&temp.0);
+    let var_dir = temp.0.join("var");
+    std::fs::create_dir_all(&var_dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&var_dir, std::fs::Permissions::from_mode(0o750))?;
+    }
+
+    let cred_path = temp.0.join("identity-datahub-service");
+    std::fs::write(
+        &cred_path,
+        json!({
+            "clientId": "datahub-svc",
+            "clientSecret": "datahub-svc-secret-012345",
+            "clientNamespace": "panel",
+            "namespace": "panel"
+        })
+        .to_string(),
+    )?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&cred_path, std::fs::Permissions::from_mode(0o600))?;
+    }
+
+    let container_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../config/container/integrated")
+        .canonicalize()?;
+    let fed_raw = std::fs::read_to_string(container_dir.join("fedengine.toml"))?;
+    let fed_patched = fed_raw.replace(
+        "\"/opt/magicdatahub/var",
+        &format!("\"{}", var_dir.display()),
+    );
+    let temp_fed = temp.0.join("fedengine.toml");
+    std::fs::write(&temp_fed, fed_patched)?;
+
+    let host_raw = std::fs::read_to_string(container_dir.join("host.toml"))?;
+    let host_patched = format!(
+        "{}\n\n[platform]\n\
+         default_namespace = \"panel\"\n\
+         oauth_issuer = \"https://panel.local.vpc\"\n\
+         cas_service_endpoint = \"http://magiccas:8080\"\n\
+         gateway_endpoint = \"http://magicgateway:8080\"\n\
+         workload_auth_secret_dir = \"{}\"\n\
+         mqtt_state_file = \"{}\"\n\
+         sql_templates_file = \"{}\"\n\
+         namespace_scope = \"*\"\n\
+         mqtt_host_port = 1883\n\
+         pgwire_host_port = 35432\n",
+        host_raw
+            .replace(
+                "config_file = \"mqtt.toml\"",
+                &format!(
+                    "config_file = \"{}\"",
+                    container_dir.join("mqtt.toml").display()
+                ),
+            )
+            .replace(
+                "config_file = \"fedengine.toml\"",
+                &format!("config_file = \"{}\"", temp_fed.display()),
+            ),
+        cred_path.display(),
+        var_dir.join("mqtt-state.json").display(),
+        var_dir.join("sql-templates.json").display(),
+    );
+    let temp_host = temp.0.join("host.toml");
+    std::fs::write(&temp_host, host_patched)?;
+
+    let config = Config::load(&temp_host, Service::Combined)?;
+    let platform = PlatformRuntime::load(&config.platform)?;
+    let cas_auth = datahub_mqtt::build_cas_auth(&platform)?;
+    let mut composition = Composition::new(config.clone());
+    let mut mqtt_plan = datahub_mqtt::Plan::load_with_platform_and_auth(
+        &config,
+        Some(&platform),
+        Some(cas_auth.clone()),
+    )?;
+    assert!(mqtt_plan.config().allow_public_listener_without_tls);
+    assert!(!mqtt_plan.config().anonymous_access);
+    assert_eq!(mqtt_plan.config().listener, "0.0.0.0:1883".parse()?);
+    assert_eq!(
+        mqtt_plan
+            .config()
+            .websocket
+            .as_ref()
+            .and_then(|w| w.listener),
+        Some("0.0.0.0:8083".parse()?)
+    );
+
+    let fed_plan = datahub_fedengine::Plan::load_with_platform(&config, Some(&platform))?;
+    let listen = config.web.listen.unwrap();
+    let (slot, fed_contrib) = fed_plan.web_contribution().unwrap();
+    let mqtt_contrib = mqtt_plan.enable_web_admin();
+    mqtt_plan.register(&mut composition)?;
+    fed_plan.register_with_router_slot(&mut composition, Some(slot))?;
+    datahub_web::WebGatewayPlan::new(
+        listen,
+        config.web.bearer_token_env.clone(),
+        config.application.name.clone(),
+        vec![fed_contrib, mqtt_contrib],
+    )?
+    .with_bearer_token_file(config.web.bearer_token_file.clone())
+    .with_platform(Some(platform))
+    .with_cas_auth(Some(cas_auth))
+    .register(&mut composition)?;
+
+    let demand = composition.check()?;
+    assert!(demand.tasks > 0);
+    assert!(var_dir.join("tmp").is_dir());
+    assert!(var_dir.join("secrets").is_dir());
+    Ok(())
+}
