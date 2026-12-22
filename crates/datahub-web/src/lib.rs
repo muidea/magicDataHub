@@ -46,6 +46,19 @@ const SCOPE_MQTT_WRITE: &str = "magicdatahub.usage.mqtt.write";
 const SCOPE_ADMIN_READ: &str = "magicdatahub.management.admin.read";
 const SCOPE_ADMIN_WRITE: &str = "magicdatahub.management.admin.write";
 
+const HUMAN_OAUTH_SCOPES: &[&str] = &[
+    "openid",
+    SCOPE_IDENTITY_READ,
+    SCOPE_SOURCES_READ,
+    SCOPE_SOURCES_WRITE,
+    SCOPE_DATABASES_READ,
+    SCOPE_SQL_QUERY,
+    SCOPE_MQTT_READ,
+    SCOPE_MQTT_WRITE,
+    SCOPE_ADMIN_READ,
+    SCOPE_ADMIN_WRITE,
+];
+
 pub type RouterSlot = Arc<Mutex<Option<Router>>>;
 pub type RouterBuilder = Arc<dyn Fn(&RuntimeContext) -> Router + Send + Sync>;
 pub type RouterWrapper = Arc<dyn Fn(Router) -> Router + Send + Sync>;
@@ -318,6 +331,19 @@ struct Capabilities {
     pgwire_tls_required: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     mqtt_host_port: Option<u16>,
+    sso_enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    oauth_client_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    oauth_client_namespace: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    oauth_authorize_path: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    oauth_token_path: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    oauth_scopes: Option<Vec<&'static str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resource_audience: Option<String>,
 }
 
 #[derive(Clone)]
@@ -471,6 +497,17 @@ impl Initiator for WebGatewayInitiator {
             Mode::Integrated => "integrated",
             Mode::Standalone => "standalone",
         };
+        let sso_client_id = if matches!(mode, Mode::Integrated) {
+            self.platform
+                .as_ref()
+                .and_then(|p| p.oauth_client_id.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        } else {
+            None
+        };
+        let sso_enabled = sso_client_id.is_some();
         let caps = Capabilities {
             services: self.services.clone(),
             auth_required: matches!(mode, Mode::Integrated) || self.token_sha256.is_some(),
@@ -485,6 +522,17 @@ impl Initiator for WebGatewayInitiator {
                 .as_ref()
                 .is_some_and(PlatformRuntime::pgwire_tls_required),
             mqtt_host_port: self.platform.as_ref().and_then(|p| p.mqtt_host_port),
+            sso_enabled,
+            oauth_client_id: sso_client_id,
+            oauth_client_namespace: sso_enabled
+                .then(|| self.platform.as_ref().map(|p| p.default_namespace.clone()))
+                .flatten(),
+            oauth_authorize_path: sso_enabled.then_some("/oauth/authorize"),
+            oauth_token_path: sso_enabled.then_some("/oauth/token"),
+            oauth_scopes: sso_enabled.then(|| HUMAN_OAUTH_SCOPES.to_vec()),
+            resource_audience: sso_enabled
+                .then(|| self.platform.as_ref().map(|p| p.resource_audience.clone()))
+                .flatten(),
         };
         let auth_me_state = AuthMeState {
             mode,
@@ -878,8 +926,12 @@ pub fn asset_response(content_type: &'static str, body: &'static str) -> Respons
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(
-            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'",
         ),
+    );
+    headers.insert(
+        header::X_FRAME_OPTIONS,
+        HeaderValue::from_static("SAMEORIGIN"),
     );
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,

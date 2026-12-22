@@ -3,9 +3,13 @@ const appBase = manageBase.endsWith('/manage/')
   ? manageBase.slice(0, -'manage/'.length)
   : manageBase;
 const apiBase = `${appBase}api/v1`;
-window.__MDH_BASE_PATH = appBase;
-window.__MDH_MANAGE_BASE = manageBase;
-window.__MDH_API_BASE = apiBase;
+const hasWindow = typeof window !== 'undefined';
+const hasDocument = typeof document !== 'undefined';
+if (hasWindow) {
+  window.__MDH_BASE_PATH = appBase;
+  window.__MDH_MANAGE_BASE = manageBase;
+  window.__MDH_API_BASE = apiBase;
+}
 
 const $ = (selector, root = document) => root.querySelector(selector);
 
@@ -40,24 +44,176 @@ function toast(message, error = false) {
 
 const TOKEN_KEY = 'mdh.web.token';
 const NS_KEY = 'mdh.web.namespace';
+const PKCE_TX_KEY = 'mdh.oauth.pkceTx';
+const SSO_RETRY_FLAG_KEY = 'mdh.oauth.silentAttempted';
+let memoryToken = '';
+
+function readSessionKey(key) {
+  try { return sessionStorage.getItem(key) ?? ''; } catch { return ''; }
+}
+function writeSessionKey(key, value) {
+  try {
+    if (value) sessionStorage.setItem(key, value);
+    else sessionStorage.removeItem(key);
+  } catch { /* ignore storage failure */ }
+}
 function getToken() {
-  try { return sessionStorage.getItem(TOKEN_KEY) ?? ''; } catch { return ''; }
+  return memoryToken || readSessionKey(TOKEN_KEY);
 }
 function saveToken(token) {
-  try {
-    if (token) sessionStorage.setItem(TOKEN_KEY, token);
-    else sessionStorage.removeItem(TOKEN_KEY);
-  } catch { /* ignore storage failure */ }
+  const clean = (token || '').trim();
+  memoryToken = clean;
+  writeSessionKey(TOKEN_KEY, clean);
 }
 function getSelectedNamespace(fallback = '') {
-  try { return sessionStorage.getItem(NS_KEY) || fallback; } catch { return fallback; }
+  return readSessionKey(NS_KEY) || fallback;
 }
 function setSelectedNamespace(ns) {
-  try {
-    if (ns) sessionStorage.setItem(NS_KEY, ns);
-    else sessionStorage.removeItem(NS_KEY);
-  } catch { /* ignore storage failure */ }
-  window.__MDH_ACTIVE_NAMESPACE = ns;
+  writeSessionKey(NS_KEY, ns);
+  if (hasWindow) window.__MDH_ACTIVE_NAMESPACE = ns;
+}
+function isEmbeddedMode(search = hasWindow ? window.location.search : '') {
+  try { return new URLSearchParams(search).get('embedded') === '1'; } catch { return false; }
+}
+function getNamespaceHint(search = hasWindow ? window.location.search : '') {
+  try { return (new URLSearchParams(search).get('namespace') || '').trim(); } catch { return ''; }
+}
+function postHostMessage(payload) {
+  if (!hasWindow || !isEmbeddedMode()) return;
+  if (!window.parent || window.parent === window) return;
+  window.parent.postMessage(payload, window.location.origin);
+}
+function toBase64Url(bytes) {
+  let binary = '';
+  bytes.forEach(b => { binary += String.fromCharCode(b); });
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function randomBase64Url(length = 32) {
+  const buf = new Uint8Array(length);
+  crypto.getRandomValues(buf);
+  return toBase64Url(buf);
+}
+async function sha256Base64Url(text) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return toBase64Url(new Uint8Array(digest));
+}
+
+export function buildAuthorizeURL(origin, caps, { redirectUri, challenge, state, prompt = '' }) {
+  const authorizeUrl = new URL(caps.oauth_authorize_path || '/oauth/authorize', origin);
+  authorizeUrl.searchParams.set('response_type', 'code');
+  authorizeUrl.searchParams.set('client_id', caps.oauth_client_id);
+  if (caps.oauth_client_namespace) {
+    authorizeUrl.searchParams.set('client_namespace', caps.oauth_client_namespace);
+  }
+  authorizeUrl.searchParams.set('redirect_uri', redirectUri);
+  authorizeUrl.searchParams.set('scope', (caps.oauth_scopes || []).join(' '));
+  authorizeUrl.searchParams.set('code_challenge', challenge);
+  authorizeUrl.searchParams.set('code_challenge_method', 'S256');
+  authorizeUrl.searchParams.set('state', state);
+  if (prompt) authorizeUrl.searchParams.set('prompt', prompt);
+  return authorizeUrl.toString();
+}
+
+export function buildTokenRequestBody(caps, { code, redirectUri, verifier }) {
+  const body = new URLSearchParams({
+    grant_type: 'authorization_code',
+    client_id: caps.oauth_client_id,
+    code,
+    redirect_uri: redirectUri,
+    code_verifier: verifier,
+  });
+  if (caps.oauth_client_namespace) {
+    body.set('client_namespace', caps.oauth_client_namespace);
+  }
+  return body;
+}
+
+async function startOAuthAuthorize(caps, { prompt = '' } = {}) {
+  const verifier = randomBase64Url(48);
+  const challenge = await sha256Base64Url(verifier);
+  const state = randomBase64Url(24);
+  const redirectUri = `${window.location.origin}${window.location.pathname}`;
+  writeSessionKey(PKCE_TX_KEY, JSON.stringify({ verifier, state, redirectUri }));
+  const url = buildAuthorizeURL(window.location.origin, caps, {
+    redirectUri,
+    challenge,
+    state,
+    prompt,
+  });
+  window.location.replace(url);
+}
+
+function notifyAuthRequired(caps, returnPath) {
+  if (isEmbeddedMode() && window.parent && window.parent !== window) {
+    postHostMessage({
+      type: 'magicplatform:auth-required',
+      returnTo: returnPath || window.location.pathname,
+    });
+    return;
+  }
+  void startOAuthAuthorize(caps, { prompt: '' });
+}
+
+async function resolveBrowserSSOToken(caps) {
+  const url = new URL(window.location.href);
+  const code = url.searchParams.get('code');
+  const state = url.searchParams.get('state');
+  const oauthErr = url.searchParams.get('error');
+
+  if (code || oauthErr) {
+    const cleanUrl = new URL(window.location.href);
+    ['code', 'state', 'error', 'error_description'].forEach(k => cleanUrl.searchParams.delete(k));
+    window.history.replaceState({}, document.title, cleanUrl.toString());
+
+    const txRaw = readSessionKey(PKCE_TX_KEY);
+    writeSessionKey(PKCE_TX_KEY, '');
+    let tx = null;
+    try { tx = txRaw ? JSON.parse(txRaw) : null; } catch { tx = null; }
+
+    if (oauthErr) {
+      if (oauthErr === 'login_required' || oauthErr === 'interaction_required') {
+        notifyAuthRequired(caps, tx?.redirectUri || cleanUrl.pathname);
+        return { token: '', pending: true };
+      }
+      return { token: '', error: `统一认证失败 (${oauthErr})` };
+    }
+    if (!tx || !state || tx.state !== state) {
+      return { token: '', error: '认证状态校验失败，请刷新页面重试。' };
+    }
+
+    const tokenResp = await fetch(caps.oauth_token_path || '/oauth/token', {
+      method: 'POST',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: buildTokenRequestBody(caps, {
+        code,
+        redirectUri: tx.redirectUri,
+        verifier: tx.verifier,
+      }),
+    });
+    const tokenPayload = await tokenResp.json().catch(() => ({}));
+    if (!tokenResp.ok || !tokenPayload?.access_token) {
+      return {
+        token: '',
+        error: tokenPayload?.error_description || '换取访问令牌失败，请刷新页面重试。',
+      };
+    }
+    writeSessionKey(SSO_RETRY_FLAG_KEY, '');
+    saveToken(tokenPayload.access_token);
+    return { token: tokenPayload.access_token };
+  }
+
+  const existing = getToken();
+  if (existing) return { token: existing };
+
+  if (readSessionKey(SSO_RETRY_FLAG_KEY) === '1') {
+    notifyAuthRequired(caps, window.location.pathname);
+    return { token: '', pending: true };
+  }
+  writeSessionKey(SSO_RETRY_FLAG_KEY, '1');
+  await startOAuthAuthorize(caps, { prompt: 'none' });
+  return { token: '', pending: true };
 }
 
 function authHeaders() {
@@ -65,41 +221,80 @@ function authHeaders() {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-window.__MDH_AUTH_HEADERS = () => {
-  const token = getToken();
-  return token ? { Authorization: `Bearer ${token}` } : null;
-};
-window.__MDH_SHELL = { el, replace, toast, $ };
+if (hasWindow) {
+  window.__MDH_AUTH_HEADERS = () => {
+    const token = getToken();
+    return token ? { Authorization: `Bearer ${token}` } : null;
+  };
+  window.__MDH_SHELL = { el, replace, toast, $ };
+}
 
 async function apiFetch(path, options = {}) {
   const res = await fetch(`${apiBase}${path}`, {
     cache: 'no-store',
     mode: 'same-origin',
-    credentials: 'same-origin',
+    credentials: 'omit',
     signal: AbortSignal.timeout(10000),
     ...options,
     headers: { ...authHeaders(), ...(options.headers ?? {}) },
   });
   const body = await res.json().catch(() => ({}));
+  if (res.status === 401 && hasWindow && window.__MDH_CAPS?.sso_enabled) {
+    saveToken('');
+    if (readSessionKey(SSO_RETRY_FLAG_KEY) !== '1') {
+      writeSessionKey(SSO_RETRY_FLAG_KEY, '1');
+      notifyAuthRequired(window.__MDH_CAPS, window.location.pathname);
+    }
+  }
   if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
   return body;
 }
 
 async function fetchAuthMe(token) {
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
-  const res = await fetch(`${apiBase}/auth/me`, { cache: 'no-store', headers });
-  if (!res.ok) return null;
-  return res.json();
+  const res = await fetch(`${apiBase}/auth/me`, {
+    cache: 'no-store',
+    credentials: 'omit',
+    headers,
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    return { ok: false, status: res.status, error: body.error || '' };
+  }
+  return { ok: true, status: res.status, data: await res.json() };
 }
 
 async function ensureAuthenticated(caps) {
   if (!caps.auth_required) {
-    return fetchAuthMe('');
+    const res = await fetchAuthMe('');
+    return res.ok ? { ok: true, data: res.data } : { ok: false, status: res.status, error: res.error };
+  }
+  if (caps.mode === 'integrated' && caps.sso_enabled) {
+    const sso = await resolveBrowserSSOToken(caps);
+    if (sso.error) return { ok: false, status: 401, error: sso.error };
+    if (sso.pending || !sso.token) return { ok: false, pending: true };
+
+    const res = await fetchAuthMe(sso.token);
+    if (res.ok) {
+      writeSessionKey(SSO_RETRY_FLAG_KEY, '');
+      return { ok: true, data: res.data };
+    }
+    if (res.status === 401) {
+      saveToken('');
+      if (readSessionKey(SSO_RETRY_FLAG_KEY) === '1') {
+        notifyAuthRequired(caps, window.location.pathname);
+        return { ok: false, pending: true };
+      }
+      writeSessionKey(SSO_RETRY_FLAG_KEY, '1');
+      await startOAuthAuthorize(caps, { prompt: 'none' });
+      return { ok: false, pending: true };
+    }
+    return { ok: false, status: res.status, error: res.error };
   }
   const existing = getToken();
   if (existing) {
-    const me = await fetchAuthMe(existing);
-    if (me) return me;
+    const res = await fetchAuthMe(existing);
+    if (res.ok) return { ok: true, data: res.data };
     saveToken('');
   }
   const dialog = $('#auth-dialog');
@@ -121,8 +316,8 @@ async function ensureAuthenticated(caps) {
       const token = $('#auth-token-input').value.trim();
       if (!token) return;
       try {
-        const me = await fetchAuthMe(token);
-        if (!me) {
+        const res = await fetchAuthMe(token);
+        if (!res.ok) {
           $('#auth-error').textContent = '令牌验证失败或缺少 identity.read 权限，请核对后重试。';
           $('#auth-error').hidden = false;
           return;
@@ -131,7 +326,7 @@ async function ensureAuthenticated(caps) {
         form.removeEventListener('submit', handleSubmit);
         delete form._mdhAuthSubmit;
         dialog.close();
-        resolve(me);
+        resolve({ ok: true, data: res.data });
       } catch {
         $('#auth-error').textContent = '无法连接管理服务，请稍后重试。';
         $('#auth-error').hidden = false;
@@ -166,7 +361,8 @@ function renderNamespaceSwitcher(caps, me) {
     host.hidden = true;
     return;
   }
-  const initial = getSelectedNamespace(me.activeNamespace || me.namespace || caps.default_namespace || '');
+  const nsHint = getNamespaceHint();
+  const initial = getSelectedNamespace(nsHint || me.activeNamespace || me.namespace || caps.default_namespace || '');
   setSelectedNamespace(initial);
   const available = Array.isArray(me.availableNamespaces) ? me.availableNamespaces : [];
   if (me.isPlatformAdmin && caps.namespace_scope === '*') {
@@ -511,32 +707,67 @@ function configureBranding(caps, me) {
   }
   $('#app-name-label').textContent = labelParts.filter(Boolean).join(' · ');
   $('#auth-status').textContent = caps.mode === 'integrated' ? 'CAS 已认证' : '管理控制台';
-  if (caps.auth_required) {
+  if (caps.auth_required && !isEmbeddedMode()) {
     const logoutBtn = el('button', {
       type: 'button',
       class: 'small logout-btn',
-      onclick: () => { saveToken(''); setSelectedNamespace(''); location.reload(); },
-    }, caps.mode === 'integrated' ? '退出登录' : '退出口令');
+      onclick: () => {
+        saveToken('');
+        writeSessionKey(SSO_RETRY_FLAG_KEY, '');
+        setSelectedNamespace('');
+        if (caps.sso_enabled) window.location.assign('/portal/');
+        else location.reload();
+      },
+    }, caps.mode === 'integrated' ? (caps.sso_enabled ? '返回门户' : '退出登录') : '退出口令');
     $('#sidebar-bottom').append(logoutBtn);
   }
 }
 
 async function boot() {
+  const embedded = isEmbeddedMode();
+  if (embedded) {
+    document.documentElement.classList.add('is-embedded');
+  }
+  const backLink = $('#back-to-portal-link');
   let caps;
   try {
-    const res = await fetch(`${apiBase}/capabilities`, { cache: 'no-store' });
+    const res = await fetch(`${apiBase}/capabilities`, {
+      cache: 'no-store',
+      credentials: 'omit',
+    });
     caps = await res.json();
   } catch {
     replace($('#content'), el('div', { class: 'empty' }, el('strong', {}, '无法连接管理服务'), '请确认服务已经启动并重试。'));
     return;
   }
   window.__MDH_CAPS = caps;
+  if (backLink) {
+    backLink.hidden = embedded || caps.mode !== 'integrated';
+  }
 
-  const me = await ensureAuthenticated(caps);
+  const authResult = await ensureAuthenticated(caps);
+  if (authResult?.pending) {
+    replace($('#content'), el('div', { class: 'empty' }, el('strong', {}, '正在完成统一认证…'), '请稍候，系统正在与平台认证中心同步会话。'));
+    return;
+  }
+  if (!authResult?.ok) {
+    if (authResult?.status === 403) {
+      replace($('#content'), el('div', { class: 'notice error' }, el('strong', {}, '无访问权限 (403)'), ' 当前账号尚未被分配 magicDataHub 访问角色，请联系管理员在 Panel「应用部署 → 访问分配」中授予权限。'));
+      $('#page-title').textContent = '访问受限';
+      $('#breadcrumb').textContent = '无权限';
+    } else {
+      replace($('#content'), el('div', { class: 'notice error' }, el('strong', {}, '认证失败'), ` ${authResult?.error || '请刷新页面或返回门户重新登录后重试。'}`));
+      $('#page-title').textContent = '认证失败';
+      $('#breadcrumb').textContent = '未认证';
+    }
+    return;
+  }
+  const me = authResult.data;
   window.__MDH_AUTH_ME = me;
   configureBranding(caps, me);
   renderNamespaceSwitcher(caps, me);
   buildSidebar(caps.services, me);
+  postHostMessage({ type: 'magicplatform:ready', appKey: 'magicdatahub' });
 
   const hasFed = caps.services.includes('fedengine');
   const hasMqtt = caps.services.includes('mqtt');
@@ -590,4 +821,6 @@ async function boot() {
   }
 }
 
-boot();
+if (hasWindow && hasDocument) {
+  boot();
+}

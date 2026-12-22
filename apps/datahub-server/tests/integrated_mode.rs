@@ -229,6 +229,7 @@ impl IntegratedFixture {
              [platform]\n\
              default_namespace = \"panel\"\n\
              oauth_issuer = \"https://panel.local.vpc\"\n\
+             oauth_client_id = \"pub_datahub_test_1\"\n\
              cas_service_endpoint = \"http://{cas_addr}\"\n\
              resource_audience = \"api://magicdatahub\"\n\
              gateway_audience = \"api://magicrunner\"\n\
@@ -610,13 +611,27 @@ async fn integrated_datahub_subpath_cas_jwt_sql_templates_and_b2_mqtt() -> Resul
     assert_eq!(st, 200);
     assert!(ready.contains("\"integrated\""));
 
-    let (st, caps_body, _) =
+    let (st, caps_body, caps_headers) =
         http_call(web_addr, "GET", "/datahub/api/v1/capabilities", None, None).await;
     assert_eq!(st, 200);
     let caps: serde_json::Value = serde_json::from_str(&caps_body)?;
     assert_eq!(caps["mode"], "integrated");
     assert_eq!(caps["pgwire_host_port"], 5432);
     assert_eq!(caps["default_namespace"], "panel");
+    assert_eq!(caps["sso_enabled"], true);
+    assert_eq!(caps["oauth_client_id"], "pub_datahub_test_1");
+    assert_eq!(caps["oauth_client_namespace"], "panel");
+    assert_eq!(caps["oauth_authorize_path"], "/oauth/authorize");
+    assert_eq!(caps["oauth_token_path"], "/oauth/token");
+    assert_eq!(caps["resource_audience"], "api://magicdatahub");
+    let scopes = caps["oauth_scopes"].as_array().unwrap();
+    assert!(scopes.iter().any(|s| s == "openid"));
+    assert!(
+        !scopes
+            .iter()
+            .any(|s| s == "magicdatahub.bridge.gateway.connect")
+    );
+    let _ = caps_headers;
 
     let (st, _, _) = http_call(web_addr, "GET", "/datahub", None, None).await;
     assert!(
@@ -624,9 +639,18 @@ async fn integrated_datahub_subpath_cas_jwt_sql_templates_and_b2_mqtt() -> Resul
         "expected redirect from /datahub to /datahub/, got {st}"
     );
 
-    let (st, html, _) = http_call(web_addr, "GET", "/datahub/", None, None).await;
+    let (st, html, html_headers) = http_call(web_addr, "GET", "/datahub/", None, None).await;
     assert_eq!(st, 200);
     assert!(html.contains("./manage/shell.js"));
+    assert!(html_headers.iter().any(|h| {
+        h.to_ascii_lowercase()
+            .starts_with("content-security-policy:")
+            && h.contains("frame-ancestors 'self'")
+    }));
+    assert!(html_headers.iter().any(|h| {
+        let low = h.to_ascii_lowercase();
+        low.starts_with("x-frame-options:") && low.contains("sameorigin")
+    }));
 
     let (st, shell_js, _) =
         http_call(web_addr, "GET", "/datahub/manage/shell.js", None, None).await;

@@ -31,6 +31,7 @@ pub enum Mode {
 pub struct PlatformConfig {
     pub default_namespace: Option<String>,
     pub oauth_issuer: Option<String>,
+    pub oauth_client_id: Option<String>,
     pub cas_service_endpoint: Option<String>,
     pub cas_jwks_url: Option<String>,
     pub cas_token_url: Option<String>,
@@ -52,6 +53,7 @@ impl PlatformConfig {
     pub fn has_any_setting(&self) -> bool {
         self.default_namespace.is_some()
             || self.oauth_issuer.is_some()
+            || self.oauth_client_id.is_some()
             || self.cas_service_endpoint.is_some()
             || self.cas_jwks_url.is_some()
             || self.cas_token_url.is_some()
@@ -95,6 +97,9 @@ impl PlatformConfig {
         }
         if let Some(v) = non_empty("OAUTH_ISSUER") {
             self.oauth_issuer = Some(v);
+        }
+        if let Some(v) = non_empty("OAUTH_CLIENT_ID") {
+            self.oauth_client_id = Some(v);
         }
         if let Some(v) = non_empty("CAS_SERVICE_ENDPOINT") {
             self.cas_service_endpoint = Some(v);
@@ -196,6 +201,11 @@ impl PlatformConfig {
                 "integrated mode requires valid OAUTH_ISSUER origin URL",
             ));
         }
+        if let Some(client_id) = self.oauth_client_id.as_deref().map(str::trim)
+            && !valid_oauth_client_id(client_id)
+        {
+            return Err(Error::Invalid("invalid OAUTH_CLIENT_ID"));
+        }
         if let Some(cas) = self.cas_service_endpoint.as_deref()
             && !valid_http_url(cas, false)
         {
@@ -274,6 +284,10 @@ fn valid_audience(value: &str) -> bool {
         && !trimmed.bytes().any(|b| b <= 0x20 || b >= 0x7f || b == b',')
 }
 
+fn valid_oauth_client_id(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 256 && !value.bytes().any(|b| b <= 0x20 || b >= 0x7f)
+}
+
 #[derive(Clone)]
 pub struct SecretMaterial {
     raw: Arc<String>,
@@ -305,6 +319,7 @@ impl fmt::Debug for SecretMaterial {
 pub struct PlatformRuntime {
     pub default_namespace: String,
     pub oauth_issuer: String,
+    pub oauth_client_id: Option<String>,
     pub cas_service_endpoint: Option<String>,
     pub cas_jwks_url: String,
     pub cas_token_url: String,
@@ -371,9 +386,16 @@ impl PlatformRuntime {
             let _ = read_non_symlink(key, MAX_TLS_FILE_BYTES)?;
         }
 
+        let oauth_client_id = config
+            .oauth_client_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
         Ok(Self {
             default_namespace,
             oauth_issuer,
+            oauth_client_id,
             cas_service_endpoint,
             cas_jwks_url,
             cas_token_url,
@@ -600,6 +622,7 @@ mod tests {
             ("MAGICDATAHUB_MODE", "integrated"),
             ("DEFAULT_NAMESPACE", "panel"),
             ("OAUTH_ISSUER", "https://panel.local.vpc"),
+            ("OAUTH_CLIENT_ID", "pub_datahub_1"),
             ("CAS_SERVICE_ENDPOINT", "http://magiccas:8080"),
             ("MAGICGATEWAY_ENDPOINT", "http://magicgateway:8080"),
             ("PGWIRE_HOST_PORT", "5432"),
@@ -610,6 +633,7 @@ mod tests {
         assert_eq!(mode, Mode::Integrated);
         let rt = PlatformRuntime::load(&cfg).unwrap();
         assert_eq!(rt.resource_audience, "api://magicdatahub");
+        assert_eq!(rt.oauth_client_id.as_deref(), Some("pub_datahub_1"));
         assert_eq!(rt.gateway_audience, "api://magicrunner");
         assert_eq!(rt.namespace_scope, "*");
         assert_eq!(rt.cas_jwks_url, "http://magiccas:8080/oauth/jwks");

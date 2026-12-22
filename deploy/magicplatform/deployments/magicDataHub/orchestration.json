@@ -8,6 +8,9 @@
     "namespaceKey": "target",
     "namespaceDescription": "Native application workload identities",
     "namespaceStatus": "enabled",
+    "initialAdminRoleRefs": [
+      "datahub-platform-admin"
+    ],
     "accounts": [],
     "roles": [
       {
@@ -115,6 +118,34 @@
         "endpointRoleRefs": [
           "identity-datahub-service"
         ]
+      },
+      {
+        "key": "datahub-web-spa",
+        "kind": "browser",
+        "namespaceRef": "target",
+        "runtimeBinding": "OAUTH_CLIENT_ID",
+        "credentialRef": "",
+        "audiences": [
+          "api://magicdatahub"
+        ],
+        "scopeRefs": [
+          "openid",
+          "magicdatahub.usage.identity.read",
+          "magicdatahub.usage.sources.read",
+          "magicdatahub.usage.sources.write",
+          "magicdatahub.usage.databases.read",
+          "magicdatahub.usage.sql.query",
+          "magicdatahub.usage.mqtt.read",
+          "magicdatahub.usage.mqtt.write",
+          "magicdatahub.management.admin.read",
+          "magicdatahub.management.admin.write"
+        ],
+        "roleRefs": [],
+        "endpointRoleRefs": [],
+        "redirectPaths": [
+          "/datahub/",
+          "/datahub/manage/"
+        ]
       }
     ],
     "runtimeSecurityBindings": []
@@ -124,7 +155,7 @@
       "key": "portal",
       "visibility": "external",
       "protocol": "http",
-      "hostnamePolicy": "targetNamespaceDefault",
+      "hostnamePolicy": "allTenants",
       "pathPrefix": "/datahub",
       "target": {
         "listenerRef": "http"
@@ -145,7 +176,7 @@
       "key": "mqtt-ws",
       "visibility": "external",
       "protocol": "http",
-      "hostnamePolicy": "targetNamespaceDefault",
+      "hostnamePolicy": "allTenants",
       "pathPrefix": "/mqtt",
       "target": {
         "listenerRef": "mqtt-ws"

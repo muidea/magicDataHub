@@ -268,9 +268,14 @@ if orch.get("apiVersion") != "magic.deployment-orchestration/v1" or orch.get("ap
 auth = orch.get("authorization") or {}
 if auth.get("namespaceKey") != "target" or auth.get("accounts") != [] or auth.get("profiles") != [] or auth.get("runtimeSecurityBindings") != []:
     fail("orchestration.json authorization accounts/profiles/bindings invalid")
+if auth.get("initialAdminRoleRefs") != ["datahub-platform-admin"]:
+    fail(f"orchestration.json initialAdminRoleRefs invalid: {auth.get('initialAdminRoleRefs')!r}")
 ings = {i["key"]: i for i in orch.get("ingresses") or []}
 if set(ings.keys()) != {"portal", "mqtt-ws"} or ings["portal"]["pathPrefix"] != "/datahub" or ings["mqtt-ws"]["pathPrefix"] != "/mqtt":
     fail("orchestration.json ingresses must be static /datahub and /mqtt")
+for ik in ("portal", "mqtt-ws"):
+    if ings[ik].get("hostnamePolicy") != "allTenants":
+        fail(f"orchestration.json ingress {ik!r} must use hostnamePolicy=allTenants")
 roles = {r["key"]: r for r in auth.get("roles") or []}
 for rk in ("datahub-tenant-viewer", "datahub-tenant-operator", "datahub-platform-admin"):
     if rk not in roles:
@@ -282,14 +287,30 @@ for rk in ("datahub-tenant-viewer", "datahub-tenant-operator", "datahub-platform
 svc_role = roles.get("identity-datahub-service") or {}
 if svc_role.get("subjectKinds") != ["service"] or svc_role.get("humanAssignable") is not False:
     fail("orchestration.json service role identity-datahub-service invalid")
-identities = auth.get("identities") or []
+identities = {i.get("key"): i for i in auth.get("identities") or []}
+if set(identities.keys()) != {"datahub-service", "datahub-web-spa"}:
+    fail(f"orchestration.json identities unexpected keys: {sorted(identities.keys())}")
+svc_id = identities["datahub-service"]
 if (
-    len(identities) != 1
-    or identities[0].get("key") != id_bindings[0]["key"]
-    or identities[0].get("runtimeBinding") != id_bindings[0]["runtimeBinding"]
-    or identities[0].get("credentialRef") != id_bindings[0]["credentialRef"]
+    svc_id.get("kind") != "service"
+    or svc_id.get("runtimeBinding") != id_bindings[0]["runtimeBinding"]
+    or svc_id.get("credentialRef") != id_bindings[0]["credentialRef"]
 ):
-    fail("orchestration.json identities must match native-runtime.json identityBindings")
+    fail("orchestration.json service identity must match native-runtime.json identityBindings")
+spa_id = identities["datahub-web-spa"]
+spa_scopes = spa_id.get("scopeRefs") or []
+if (
+    spa_id.get("kind") != "browser"
+    or spa_id.get("runtimeBinding") != "OAUTH_CLIENT_ID"
+    or spa_id.get("credentialRef") != ""
+    or spa_id.get("roleRefs") != []
+    or spa_id.get("endpointRoleRefs") != []
+    or spa_id.get("audiences") != ["api://magicdatahub"]
+    or spa_id.get("redirectPaths") != ["/datahub/", "/datahub/manage/"]
+    or "openid" not in spa_scopes
+    or "magicdatahub.bridge.gateway.connect" in spa_scopes
+):
+    fail(f"orchestration.json browser identity datahub-web-spa invalid: {spa_id!r}")
 
 print(
     f"Verified magicDataHub magic.deployment-package/v1 zip: version={rel_ver}, "

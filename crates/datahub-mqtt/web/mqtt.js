@@ -66,7 +66,7 @@ async function api(path, options = {}) {
   const res = await fetch(`${mqttApiPrefix()}/${path}`, {
     cache: 'no-store',
     mode: 'same-origin',
-    credentials: 'same-origin',
+    credentials: 'omit',
     signal: AbortSignal.timeout(10000),
     ...options,
     headers,
