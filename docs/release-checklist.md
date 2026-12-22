@@ -1,13 +1,13 @@
 # 线上构建与发布运行手册
 
-本文档记录 `magicDataHub` 的线上发行版本锁定基线，以及通过 [release-images.yml](~/codespace/magicDataHub/.github/workflows/release-images.yml) 在线编译并发布核心/按需插件 OCI 镜像至 `ghcr.io/muidea` 以及平台集成镜像至 Docker Hub（`docker.io/muidea/magicdatahub`）的标准流程。
+本文档记录 `magicDataHub` 的线上发行版本锁定基线，以及通过 [release-images.yml](../.github/workflows/release-images.yml) 在线编译并发布核心/按需插件 OCI 镜像至 `ghcr.io/muidea` 以及平台集成镜像至 Docker Hub（`docker.io/muidea/magicdatahub`）的标准流程。
 
 ## 1. 线上发行基线档案
 
 ### 当前 `master` / `v0.3.2` 锁定基线（原生应用无托管库声明 + 集成容器 MQTT 启动修复 + CI 镜像 Tag 规范化）
 
-- **Workspace 版本**：`0.3.2`（[Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L6)）
-- **固定上游 Git revision**（见 [Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L13-L16)）：
+- **Workspace 版本**：`0.3.2`（[Cargo.toml](../Cargo.toml#L6)）
+- **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：
   - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
   - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
   - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `698f42c1f47c32e3088dc5ec9463e20d8a306413`（`v0.1.1`）
@@ -16,7 +16,7 @@
 ### 已发布的 `v0.3.1` 基线（声明式安装 DSL + 统一向导适配 + 顶层校验入口）
 
 - **Workspace 版本**：`0.3.1`
-- **固定上游 Git revision**（见 [Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L13-L16)）：
+- **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：
   - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
   - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
   - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `698f42c1f47c32e3088dc5ec9463e20d8a306413`（`v0.1.1`）
@@ -25,16 +25,16 @@
 ### 已发布的 `v0.3.0` 基线（路线 B 可移植单例原生包 + Actions `.zip` 发布）
 
 - **Workspace 版本**：`0.3.0`
-- **固定上游 Git revision**（见 [Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L13-L16)）：
+- **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：
   - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
   - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
   - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `698f42c1f47c32e3088dc5ec9463e20d8a306413`（`v0.1.1`）
-- **主要交付内容**：路线 B 彻底去内置化可移植单例原生应用包（`singleton: true` + `installationScope: "platform"`）、CAS RS256 JWKS 鉴权与独立 `/datahub` SPA、移除退役 `dataIntegration` 发布标签并统一 `60s` 优雅停机、集成 `pg_adapter v2.0.0`（[sources.json](~/codespace/magicDataHub/scripts/acceptance/sources.json)），并通过 GitHub Actions `package-magicplatform-bundle` 任务自动产出并挂载 `magicDataHub-0.3.0-magicplatform-bundle.zip` 至 Actions Artifact 与 GitHub Release。
+- **主要交付内容**：路线 B 彻底去内置化可移植单例原生应用包（`singleton: true` + `installationScope: "platform"`）、CAS RS256 JWKS 鉴权与独立 `/datahub` SPA、移除退役 `dataIntegration` 发布标签并统一 `60s` 优雅停机、集成 `pg_adapter v2.0.0`（[sources.json](../scripts/acceptance/sources.json)），并通过 GitHub Actions `package-magicplatform-bundle` 任务自动产出并挂载 `magicDataHub-0.3.0-magicplatform-bundle.zip` 至 Actions Artifact 与 GitHub Release。
 
 ### 已发布的 `v0.2.1` 基线（全栈升级 `modorch v0.0.4` / `modorch-mqtt v0.1.1` / `modorch-fedengine v0.1.1`）
 
 - **Workspace 版本**：`0.2.1`
-- **固定上游 Git revision**（见 [Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L13-L16)）：
+- **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：
   - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
   - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
   - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `2ebfd9aa083b0f34a4c3795b4c890d0fc5c160e8`（`v0.1.1`）
@@ -43,11 +43,11 @@
 
 ### `v0.2.0` 锁定基线（9-DB DDL/DML 补齐与跨库时间/会话时区统一）
 
-- **固定上游 Git revision**（见 [Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L13-L16)）：
+- **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：
   - `modorch`：`https://github.com/muidea/modorch-rs` @ `336ba20196044e1b81fb2ca297a18b5e258a5800`
   - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `ebc502edb12324f563bc06c4bee20c297f84fb0d`
   - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `e924bb966e8013aa7b69c8270733e23149b0960d`
-- **已锁定的 5 个定制 DuckDB v2.0.0 扩展**（全部公开于 GitHub Releases 并锁定于 [sources.json](~/codespace/magicDataHub/scripts/acceptance/sources.json)）：
+- **已锁定的 5 个定制 DuckDB v2.0.0 扩展**（全部公开于 GitHub Releases 并锁定于 [sources.json](../scripts/acceptance/sources.json)）：
   - `postgres`（`muidea/duckdb-postgres`）：`v2.0.0-b0e0dca61e`
   - `mysql`（`muidea/duckdb-mysql`）：`v2.0.0-eb4f93233f`
   - `oracle`（`muidea/oracle_scanner`）：`v2.0.0-8d68b62aad`
@@ -60,11 +60,11 @@
 - **已公开推送的 `ghcr.io/muidea` 镜像**（均带 `:v0.1.0` 与 `:latest` 标签）：
   - 核心服务镜像：`ghcr.io/muidea/mqtt-server`、`ghcr.io/muidea/fedengine-server`、`ghcr.io/muidea/datahub-server`
   - 按需插件 Init Container 镜像：`ghcr.io/muidea/datahub-plugin-sqlserver`、`ghcr.io/muidea/datahub-plugin-oracle`、`ghcr.io/muidea/datahub-plugin-db2`、`ghcr.io/muidea/datahub-plugin-hana`、`ghcr.io/muidea/datahub-plugin-dameng`
-- **固定上游 Git revision**（见 [Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L13-L16)）：
+- **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：
   - `modorch`：`https://github.com/muidea/modorch-rs` @ `336ba20196044e1b81fb2ca297a18b5e258a5800`
   - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `ebc502edb12324f563bc06c4bee20c297f84fb0d`
   - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `f858bb5a77d90231499823ca543f623489e725a5`
-- **已锁定的 5 个定制 DuckDB v2.0.0 扩展**（全部公开于 GitHub Releases 并锁定于 [sources.json](~/codespace/magicDataHub/scripts/acceptance/sources.json)）：
+- **已锁定的 5 个定制 DuckDB v2.0.0 扩展**（全部公开于 GitHub Releases 并锁定于 [sources.json](../scripts/acceptance/sources.json)）：
   - `postgres`（`muidea/duckdb-postgres`）：`v2.0.0-919558cd4a`
   - `mysql`（`muidea/duckdb-mysql`）：`v2.0.0-ac9da98f9a`
   - `oracle`（`muidea/oracle_scanner`）：`v2.0.0-c03164082e`
@@ -73,12 +73,12 @@
 
 ## 2. 后续版本（`vX.Y.Z`）标准发版流程
 
-1. **如升级定制 DuckDB 扩展**：按[定制扩展发布指南](~/codespace/magicDataHub/docs/extension-release.md)在目标扩展仓库的 `2.0.0` 分支推送 `v2.0.0-<rev>` 标签，发布完成后在本仓库更新并校验锁定文件：
+1. **如升级定制 DuckDB 扩展**：按[定制扩展发布指南](extension-release.md)在目标扩展仓库的 `2.0.0` 分支推送 `v2.0.0-<rev>` 标签，发布完成后在本仓库更新并校验锁定文件：
    ```sh
    python3 scripts/update-extension-lock.py --ext <key> --tag v2.0.0-<rev>
    python3 scripts/prepare-extensions.py --fetch-releases --dest /tmp/verify-fetch-ext
    ```
-2. **如升级上游业务库 / 框架**：先将对应仓库真实提交推送至 `origin/master`，更新 [Cargo.toml](~/codespace/magicDataHub/Cargo.toml#L13-L16) 固定 `rev`，随后刷新锁文件、更新源码身份指纹并运行全量门禁：
+2. **如升级上游业务库 / 框架**：先将对应仓库真实提交推送至 `origin/master`，更新 [Cargo.toml](../Cargo.toml#L13-L16) 固定 `rev`，随后刷新锁文件、更新源码身份指纹并运行全量门禁：
    ```sh
    cargo update -p modorch -p modorch-mqtt -p modorch-fedengine
    python3 scripts/verify-dependency-identity.py --write-identity
@@ -101,4 +101,4 @@
 
 ## 3. 本地开发实例迁移说明
 
-当前运行于 `var/deployment` 的开发实例保留原有端口、数据卷与 `mdh-clean/*:dev` 镜像，不会在未确认的情况下被脚本修改。如需切换为模块化 bridge 容器形态，可先按停机手册优雅排空后使用 [deploy/docker-compose.yml](~/codespace/magicDataHub/deploy/docker-compose.yml) 启动。
+当前运行于 `var/deployment` 的开发实例保留原有端口、数据卷与 `mdh-clean/*:dev` 镜像，不会在未确认的情况下被脚本修改。如需切换为模块化 bridge 容器形态，可先按停机手册优雅排空后使用 [deploy/docker-compose.yml](../deploy/docker-compose.yml) 启动。
