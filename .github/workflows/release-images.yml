@@ -220,6 +220,7 @@ jobs:
           if rel_match:
               bundle_version = rel_match.group(1)
               release_tag = version if version.startswith('v') else f'v{version}'
+              version = release_tag
               has_release_version = 'true'
               is_prerelease = 'true' if '-' in version else 'false'
           elif os.environ['EVENT_NAME'] == 'push' and os.environ['REF_TYPE'] == 'tag':

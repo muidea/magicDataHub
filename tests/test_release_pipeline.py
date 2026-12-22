@@ -722,6 +722,7 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
             'INPUT_PUSH': 'true',
             'INPUT_PUBLISH_GITHUB_RELEASE': 'true',
         })
+        self.assertEqual(manual_rel_out['version'], 'v0.2.1')
         self.assertEqual(manual_rel_out['bundle_version'], '0.2.1')
         self.assertEqual(manual_rel_out['release_tag'], 'v0.2.1')
         self.assertEqual(manual_rel_out['has_release_version'], 'true')
