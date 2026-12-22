@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGINS = ('sqlserver', 'oracle', 'db2', 'hana', 'dameng')
@@ -26,6 +27,42 @@ PLATFORM_IMAGE_LABELS = {
 PLACEHOLDER_DIGEST = 'sha256:' + '0' * 64
 DIGEST_RE = re.compile(r'^sha256:[0-9a-f]{64}$')
 PUSH_DIGEST_RE = re.compile(r'digest:\s*(sha256:[0-9a-f]{64})\b')
+PUSH_MAX_ATTEMPTS = 4
+PUSH_BACKOFF_SECONDS = (3, 6, 12)
+NON_RETRYABLE_PUSH_PATTERNS = (
+    'unauthorized',
+    'authentication required',
+    'denied',
+    'requested access to the resource is denied',
+    'manifest invalid',
+    'name unknown',
+    'invalid reference format',
+    'no basic auth credentials',
+)
+RETRYABLE_PUSH_PATTERNS = (
+    'unknown blob',
+    'eof',
+    'unexpected eof',
+    'connection reset',
+    'broken pipe',
+    'timeout',
+    'timed out',
+    'temporarily unavailable',
+    'toomanyrequests',
+    'too many requests',
+    'service unavailable',
+    'bad gateway',
+    'gateway timeout',
+    'internal server error',
+    '500 ',
+    '502 ',
+    '503 ',
+    '504 ',
+    '429 ',
+    'received unexpected http status: 5',
+    'net/http',
+    'tls handshake',
+)
 
 
 def run(arguments, **kwargs):
@@ -122,19 +159,59 @@ def extract_repo_digest(tag: str, repo_digests: list[str]) -> str | None:
     return None
 
 
-def push_and_capture_digest(tag: str) -> str:
-    proc = subprocess.run(
-        ['docker', 'push', tag],
-        cwd=ROOT,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-    if proc.stdout:
-        print(proc.stdout, end='', flush=True)
-    if proc.returncode != 0:
+def is_retryable_push_error(output: str) -> bool:
+    text = (output or '').lower()
+    if any(pattern in text for pattern in NON_RETRYABLE_PUSH_PATTERNS):
+        return False
+    return any(pattern in text for pattern in RETRYABLE_PUSH_PATTERNS)
+
+
+def push_with_retry(
+    tag: str,
+    *,
+    max_attempts: int = PUSH_MAX_ATTEMPTS,
+    backoff_seconds: tuple[int | float, ...] = PUSH_BACKOFF_SECONDS,
+    sleep_fn=time.sleep,
+) -> str:
+    for attempt in range(1, max_attempts + 1):
+        proc = subprocess.run(
+            ['docker', 'push', tag],
+            cwd=ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        if proc.stdout:
+            print(proc.stdout, end='', flush=True)
+        if proc.returncode == 0:
+            return proc.stdout or ''
+        if attempt < max_attempts and is_retryable_push_error(proc.stdout or ''):
+            delay = backoff_seconds[min(attempt - 1, len(backoff_seconds) - 1)]
+            print(
+                f'Transient docker push error for {tag} (attempt {attempt}/{max_attempts}); retrying in {delay}s...',
+                file=sys.stderr,
+                flush=True,
+            )
+            sleep_fn(delay)
+            continue
         raise subprocess.CalledProcessError(proc.returncode, proc.args, output=proc.stdout)
-    digest = parse_push_digest(proc.stdout or '')
+    raise AssertionError('unreachable')
+
+
+def push_and_capture_digest(
+    tag: str,
+    *,
+    max_attempts: int = PUSH_MAX_ATTEMPTS,
+    backoff_seconds: tuple[int | float, ...] = PUSH_BACKOFF_SECONDS,
+    sleep_fn=time.sleep,
+) -> str:
+    stdout = push_with_retry(
+        tag,
+        max_attempts=max_attempts,
+        backoff_seconds=backoff_seconds,
+        sleep_fn=sleep_fn,
+    )
+    digest = parse_push_digest(stdout)
     if digest:
         return digest
     raw_digests = subprocess.check_output(
@@ -394,13 +471,13 @@ def main():
         for tag in plan['images']:
             pushed_digests[tag] = push_and_capture_digest(tag)
         for tag in plan['latest_images']:
-            run(['docker', 'push', tag])
+            push_with_retry(tag)
     pushed_platform_digests: dict[str, str] = {}
     if args.push_platform:
         for tag in plan['platform_images']:
             pushed_platform_digests[tag] = push_and_capture_digest(tag)
         for tag in plan['platform_latest_images']:
-            run(['docker', 'push', tag])
+            push_with_retry(tag)
 
     for rec in records:
         rec['repo_digest'] = pushed_digests.get(rec['image'])

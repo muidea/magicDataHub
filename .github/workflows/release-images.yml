@@ -76,7 +76,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-images-${{ github.ref }}
+  group: ${{ (github.event_name == 'push' || inputs.push == true) && 'release-images-publish' || format('release-images-{0}-{1}', github.ref, github.run_id) }}
   cancel-in-progress: false
 
 env:
@@ -104,6 +104,7 @@ jobs:
       has_release_version: ${{ steps.resolve.outputs.has_release_version }}
       is_prerelease: ${{ steps.resolve.outputs.is_prerelease }}
       package_bundle: ${{ steps.resolve.outputs.package_bundle }}
+      skip_build: ${{ steps.resolve.outputs.skip_build }}
       publish_github_release: ${{ steps.resolve.outputs.publish_github_release }}
       checkout_mqtt: ${{ steps.resolve.outputs.checkout_mqtt }}
       checkout_fedengine: ${{ steps.resolve.outputs.checkout_fedengine }}
@@ -112,6 +113,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: Cargo.toml
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -123,6 +125,7 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           COMMIT_SHA: ${{ github.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_TARGET: ${{ inputs.target }}
           INPUT_PLUGINS: ${{ inputs.plugins }}
@@ -134,7 +137,7 @@ jobs:
           INPUT_PUBLISH_GITHUB_RELEASE: ${{ inputs.publish_github_release }}
         run: |
           python3 - <<'PY'
-          import os, pathlib, re, tomllib
+          import os, pathlib, re, subprocess, tomllib
 
           PLUGIN_TO_EXT = {
               'sqlserver': 'sqlserver',
@@ -147,6 +150,17 @@ jobs:
           RELEASE_TAG_RE = re.compile(
               r'^v?((?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8})\.(?:0|[1-9][0-9]{0,8}))(?:-[A-Za-z0-9._-]+)?$'
           )
+          HEX40_RE = re.compile(r'^[0-9a-f]{40}$')
+
+          def is_docs_only_path(path: str) -> bool:
+              norm = path.strip().replace('\\', '/').removeprefix('./')
+              if not norm:
+                  return False
+              if norm.startswith('docs/'):
+                  return True
+              return norm.lower().endswith('.md') and not norm.startswith(('crates/', 'apps/'))
+
+          skip_build = 'false'
 
           if os.environ['EVENT_NAME'] == 'push' and os.environ['REF_TYPE'] == 'tag':
               version = os.environ['REF_NAME']
@@ -234,6 +248,27 @@ jobs:
               has_release_version = 'false'
               is_prerelease = 'false'
           package_bundle = 'true' if target in ('all', 'core-only') else 'false'
+          if os.environ['EVENT_NAME'] == 'push' and os.environ['REF_TYPE'] == 'branch' and os.environ['REF_NAME'] == 'master':
+              changed_files: list[str] = []
+              if 'CHANGED_FILES' in os.environ:
+                  changed_files = [line.strip() for line in os.environ['CHANGED_FILES'].splitlines() if line.strip()]
+              else:
+                  before_sha = os.environ.get('BEFORE_SHA', '').strip()
+                  commit_sha = os.environ.get('COMMIT_SHA', '').strip()
+                  if HEX40_RE.fullmatch(before_sha) and before_sha != '0' * 40 and HEX40_RE.fullmatch(commit_sha):
+                      diff = subprocess.run(
+                          ['git', 'diff', '--name-only', before_sha, commit_sha],
+                          capture_output=True,
+                          text=True,
+                      )
+                      if diff.returncode == 0:
+                          changed_files = [line.strip() for line in diff.stdout.splitlines() if line.strip()]
+              if changed_files and all(is_docs_only_path(p) for p in changed_files):
+                  skip_build = 'true'
+                  push_ghcr = 'false'
+                  push_dockerhub = 'false'
+                  push = 'false'
+                  package_bundle = 'false'
           deps = cargo.get('workspace', {}).get('dependencies', {})
           checkout_mqtt = 'true' if isinstance(deps.get('modorch-mqtt'), dict) and 'path' in deps['modorch-mqtt'] else 'false'
           checkout_fedengine = 'true' if isinstance(deps.get('modorch-fedengine'), dict) and 'path' in deps['modorch-fedengine'] else 'false'
@@ -254,6 +289,7 @@ jobs:
               'has_release_version': has_release_version,
               'is_prerelease': is_prerelease,
               'package_bundle': package_bundle,
+              'skip_build': skip_build,
               'publish_github_release': publish_github_release,
               'checkout_mqtt': checkout_mqtt,
               'checkout_fedengine': checkout_fedengine,
@@ -266,6 +302,7 @@ jobs:
 
   prepare-extensions:
     needs: plan
+    if: needs.plan.outputs.skip_build != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -299,6 +336,7 @@ jobs:
 
   build-rust:
     needs: plan
+    if: needs.plan.outputs.skip_build != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -402,6 +440,7 @@ jobs:
       - plan
       - prepare-extensions
       - build-rust
+    if: needs.plan.outputs.skip_build != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

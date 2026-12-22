@@ -11,7 +11,7 @@
   - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
   - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
   - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `698f42c1f47c32e3088dc5ec9463e20d8a306413`（`v0.1.1`）
-- **主要交付内容**：`app.json` 明确声明 `"storageRequired": false`（对齐原生应用无托管业务库契约）；修复 `config/container/integrated/mqtt.toml` 缺失 `allow_public_listener_without_tls = true` 导致的集成容器启动失败并补充 `datahub-mqtt` 单测与 `integrated_mode` 集成回归测试；`release-images.yml` 手动 `workflow_dispatch` 语义化版本统一规范为 `v` 前缀标签，同步刷新 `magicDataHub-0.3.2-magicplatform-bundle.zip`。
+- **主要交付内容**：`app.json` 明确声明 `"storageRequired": false`（对齐原生应用无托管业务库契约）；修复 `config/container/integrated/mqtt.toml` 缺失 `allow_public_listener_without_tls = true` 导致的集成容器启动失败并补充 `datahub-mqtt` 单测与 `integrated_mode` 集成回归测试；`release-images.yml` 手动 `workflow_dispatch` 语义化版本统一规范为 `v` 前缀标签，同步刷新 `magicDataHub-0.3.2-magicplatform-bundle.zip`；补齐 CI/发布加固（`docker push` 指数退避重试、`master`/`v*` 发布串行并发组、`verify-images.py` 镜像内置 `integrated/host.toml` 冒烟门禁、`verify.yml` 前端零内联 CSP/Node 校验与 `master` 纯文档提交跳过构建）。
 
 ### 已发布的 `v0.3.1` 基线（声明式安装 DSL + 统一向导适配 + 顶层校验入口）
 

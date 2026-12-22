@@ -15,6 +15,7 @@ import tempfile
 import textwrap
 import tomllib
 import unittest
+from unittest import mock
 import urllib.request
 import zipfile
 
@@ -662,7 +663,40 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
         self.assertEqual(master_out['is_prerelease'], 'false')
         self.assertEqual(master_out['package_bundle'], 'true')
         self.assertEqual(master_out['publish_github_release'], 'false')
+        self.assertEqual(master_out['skip_build'], 'false')
         self.assertIn('pg_adapter', master_out['ext_keys'].split(','))
+
+        master_docs_only = run_plan({
+            'EVENT_NAME': 'push',
+            'REF_TYPE': 'branch',
+            'REF_NAME': 'master',
+            'CHANGED_FILES': 'docs/release-checklist.md\nREADME.md',
+        })
+        self.assertEqual(master_docs_only['skip_build'], 'true')
+        self.assertEqual(master_docs_only['push'], 'false')
+        self.assertEqual(master_docs_only['push_ghcr'], 'false')
+        self.assertEqual(master_docs_only['push_dockerhub'], 'false')
+        self.assertEqual(master_docs_only['package_bundle'], 'false')
+
+        master_mixed = run_plan({
+            'EVENT_NAME': 'push',
+            'REF_TYPE': 'branch',
+            'REF_NAME': 'master',
+            'CHANGED_FILES': 'docs/release-checklist.md\nscripts/release-images.py',
+        })
+        self.assertEqual(master_mixed['skip_build'], 'false')
+        self.assertEqual(master_mixed['push'], 'true')
+        self.assertEqual(master_mixed['package_bundle'], 'true')
+
+        tag_docs_only = run_plan({
+            'EVENT_NAME': 'push',
+            'REF_TYPE': 'tag',
+            'REF_NAME': 'v0.3.2',
+            'CHANGED_FILES': 'docs/release-checklist.md',
+        })
+        self.assertEqual(tag_docs_only['skip_build'], 'false')
+        self.assertEqual(tag_docs_only['push'], 'true')
+        self.assertEqual(tag_docs_only['publish_github_release'], 'true')
 
         tag_out = run_plan({
             'EVENT_NAME': 'push',
@@ -1023,6 +1057,97 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
                 text=True,
             )
             self.assertNotEqual(proc.returncode, 0)
+
+    def test_push_with_retry_retries_transient_errors_and_fails_fast_on_auth(self):
+        digest = 'sha256:' + 'e' * 64
+        sleeps: list[int | float] = []
+        responses = [
+            subprocess.CompletedProcess(['docker', 'push', 'img:v1'], 1, stdout='unknown blob\n'),
+            subprocess.CompletedProcess(['docker', 'push', 'img:v1'], 1, stdout='unexpected EOF\n'),
+            subprocess.CompletedProcess(['docker', 'push', 'img:v1'], 0, stdout=f'v1: digest: {digest} size: 123\n'),
+        ]
+        with mock.patch.object(RELEASE_IMAGES.subprocess, 'run', side_effect=responses) as run_mock:
+            got = RELEASE_IMAGES.push_and_capture_digest('img:v1', sleep_fn=sleeps.append)
+        self.assertEqual(got, digest)
+        self.assertEqual(run_mock.call_count, 3)
+        self.assertEqual(sleeps, [3, 6])
+
+        auth_sleeps: list[int | float] = []
+        auth_resp = subprocess.CompletedProcess(
+            ['docker', 'push', 'img:v1'],
+            1,
+            stdout='denied: requested access to the resource is denied\n',
+        )
+        with mock.patch.object(RELEASE_IMAGES.subprocess, 'run', return_value=auth_resp) as run_mock:
+            with self.assertRaises(subprocess.CalledProcessError):
+                RELEASE_IMAGES.push_with_retry('img:v1', sleep_fn=auth_sleeps.append)
+        self.assertEqual(run_mock.call_count, 1)
+        self.assertEqual(auth_sleeps, [])
+
+        exhaust_sleeps: list[int | float] = []
+        blob_resp = subprocess.CompletedProcess(['docker', 'push', 'img:v1'], 1, stdout='unknown blob\n')
+        with mock.patch.object(RELEASE_IMAGES.subprocess, 'run', return_value=blob_resp) as run_mock:
+            with self.assertRaises(subprocess.CalledProcessError):
+                RELEASE_IMAGES.push_with_retry('img:v1', sleep_fn=exhaust_sleeps.append)
+        self.assertEqual(run_mock.call_count, 4)
+        self.assertEqual(exhaust_sleeps, [3, 6, 12])
+
+        src = (ROOT / 'scripts/release-images.py').read_text(encoding='utf-8')
+        self.assertNotIn("run(['docker', 'push'", src)
+
+    def test_verify_images_integrated_smoke_uses_builtin_config(self):
+        verify_images = load_module('verify_images_test', 'scripts/verify-images.py')
+        with tempfile.TemporaryDirectory() as tmp:
+            var_dir = Path(tmp) / 'var'
+            var_dir.mkdir()
+            cred_file = Path(tmp) / 'identity-datahub-service'
+            cred_file.write_text('{}', encoding='utf-8')
+            args = verify_images.build_integrated_docker_args(var_dir, cred_file, '65532:65532')
+        self.assertIn('--read-only', args)
+        self.assertIn('--cap-drop', args)
+        self.assertIn('ALL', args)
+        self.assertIn('--tmpfs', args)
+        self.assertIn('/tmp:rw,noexec,nosuid,size=64m', args)
+        self.assertIn('MAGICDATAHUB_MODE=integrated', args)
+        self.assertTrue(any(a.endswith('dst=/opt/magicdatahub/var') for a in args))
+        self.assertTrue(any(a.endswith('identity-datahub-service,readonly') for a in args))
+        self.assertFalse(any('dst=/opt/magicdatahub/config' in a for a in args))
+
+        src = (ROOT / 'scripts/verify-images.py').read_text(encoding='utf-8')
+        for marker in (
+            'verify_integrated_profile(image)',
+            "'--config', '/opt/magicdatahub/config/integrated/host.toml'",
+            "'--check-config'",
+            "'/health/ready'",
+            "'/datahub/api/v1/capabilities'",
+        ):
+            self.assertIn(marker, src)
+
+    def test_release_workflow_concurrency_skip_build_and_verify_node_check(self):
+        rel_doc = self._load_yaml(ROOT / '.github/workflows/release-images.yml')
+        self.assertIsInstance(rel_doc, dict)
+        conc = rel_doc['concurrency']
+        self.assertIn("'release-images-publish'", conc['group'])
+        self.assertIs(conc['cancel-in-progress'], False)
+
+        plan_job = rel_doc['jobs']['plan']
+        self.assertIn('skip_build', plan_job['outputs'])
+        self.assertEqual(plan_job['steps'][0]['with'].get('fetch-depth'), 0)
+
+        for job_name in ('prepare-extensions', 'build-rust', 'package-and-verify'):
+            self.assertEqual(
+                rel_doc['jobs'][job_name].get('if'),
+                "needs.plan.outputs.skip_build != 'true'",
+                job_name,
+            )
+
+        verify_doc = self._load_yaml(ROOT / '.github/workflows/verify.yml')
+        self.assertIsInstance(verify_doc, dict)
+        verify_steps = verify_doc['jobs']['source']['steps']
+        self.assertTrue(
+            any('make node-check' in (s.get('run') or '') for s in verify_steps),
+            'verify.yml must run make node-check',
+        )
 
 
 if __name__ == '__main__':

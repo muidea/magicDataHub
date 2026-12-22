@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the three local images non-root/read-only with disposable volumes and sources."""
 import argparse
+from http.client import HTTPConnection
 import importlib.util
 import json
 import os
@@ -14,6 +15,7 @@ import uuid
 from acceptance.fixtures import Sources
 
 ROOT = Path(__file__).resolve().parents[1]
+INTEGRATED_SMOKE_SECRET = 'ci-smoke-secret-0123456789'
 spec = importlib.util.spec_from_file_location('federation', Path(__file__).with_name('verify-federation.py'))
 federation = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(federation)
@@ -81,6 +83,109 @@ def readable(directory):
     os.chmod(directory, 0o755)
     for path in directory.rglob('*'):
         os.chmod(path, 0o755 if path.is_dir() else 0o644)
+
+
+def build_integrated_docker_args(var_dir: Path, cred_file: Path, user_spec: str) -> list[str]:
+    env_pairs = (
+        'MAGICDATAHUB_MODE=integrated',
+        'DEFAULT_NAMESPACE=panel',
+        'OAUTH_ISSUER=https://panel.local.vpc',
+        'CAS_SERVICE_ENDPOINT=http://magiccas:8080',
+        'MAGICGATEWAY_ENDPOINT=http://magicgateway:8080',
+        'WORKLOAD_AUTH_SECRET_DIR=/var/app/secret/runtime/authorization/identity-datahub-service',
+        'MQTT_STATE_FILE=/opt/magicdatahub/var/mqtt-state.json',
+        'SQL_TEMPLATES_FILE=/opt/magicdatahub/var/sql-templates.json',
+        'NAMESPACE_SCOPE=*',
+        'MQTT_HOST_PORT=1883',
+        'PGWIRE_HOST_PORT=35432',
+    )
+    args = [
+        '--read-only',
+        '--cap-drop', 'ALL',
+        '--security-opt', 'no-new-privileges',
+        '--tmpfs', '/tmp:rw,noexec,nosuid,size=64m',
+        '--user', user_spec,
+        '--label', 'magicdatahub.disposable=image-test',
+        '--mount', f'type=bind,src={var_dir.resolve()},dst=/opt/magicdatahub/var',
+        '--mount', f'type=bind,src={cred_file.resolve()},dst=/var/app/secret/runtime/authorization/identity-datahub-service,readonly',
+    ]
+    for pair in env_pairs:
+        args += ['--env', pair]
+    return args
+
+
+def verify_integrated_profile(image: str) -> None:
+    with tempfile.TemporaryDirectory(prefix='mdh-integrated-smoke-') as temporary:
+        directory = Path(temporary)
+        var_dir = directory / 'var'
+        var_dir.mkdir()
+        os.chmod(var_dir, 0o750)
+        cred_file = directory / 'identity-datahub-service'
+        cred_file.write_text(json.dumps({
+            'clientId': 'ci-smoke',
+            'clientSecret': INTEGRATED_SMOKE_SECRET,
+            'clientNamespace': 'panel',
+            'namespace': 'panel',
+        }), encoding='utf-8')
+        os.chmod(cred_file, 0o600)
+        if os.getuid() == 0:
+            user_spec = '65532:65532'
+            os.chmod(directory, 0o755)
+            os.chown(var_dir, 65532, 65532)
+            os.chown(cred_file, 65532, 65532)
+        else:
+            user_spec = f'{os.getuid()}:{os.getgid()}'
+
+        common_args = build_integrated_docker_args(var_dir, cred_file, user_spec)
+        check_out = run([
+            'docker', 'run', '--rm', *common_args, image,
+            '--config', '/opt/magicdatahub/config/integrated/host.toml', '--check-config',
+        ])
+        assert 'configuration valid' in check_out, check_out
+
+        name = 'mdh-integrated-smoke-' + uuid.uuid4().hex[:12]
+        cmd = [
+            'docker', 'run', '--rm', '--name', name, '-p', '127.0.0.1::8080',
+            *common_args, image,
+            '--config', '/opt/magicdatahub/config/integrated/host.toml',
+        ]
+        host = smoke.Process(None, None, '/', os.environ.copy(), command=cmd)
+        try:
+            listeners = host.ready()
+            assert {'mqtt', 'mqtt-ws', 'pgwire', 'management'}.issubset(listeners.keys()), listeners
+            port_line = run(['docker', 'port', name, '8080/tcp']).splitlines()[0].strip()
+            host_port = int(port_line.rsplit(':', 1)[1])
+
+            conn = HTTPConnection('127.0.0.1', host_port, timeout=5)
+            try:
+                conn.request('GET', '/health/ready')
+                resp = conn.getresponse()
+                ready_body = json.loads(resp.read())
+                assert resp.status == 200 and ready_body == {'mode': 'integrated', 'ready': True}, (resp.status, ready_body)
+
+                conn.request('GET', '/datahub/api/v1/capabilities')
+                resp = conn.getresponse()
+                caps = json.loads(resp.read())
+                assert resp.status == 200 and caps.get('mode') == 'integrated' and caps.get('auth_required') is True, (resp.status, caps)
+            finally:
+                conn.close()
+
+            assert (var_dir / 'tmp').is_dir() and (var_dir / 'secrets').is_dir()
+            host.stop(signal.SIGTERM)
+            assert INTEGRATED_SMOKE_SECRET not in ''.join(host.lines)
+        except BaseException:
+            diagnostics = ''.join(host.lines)[-6000:].replace(INTEGRATED_SMOKE_SECRET, '[redacted]')
+            print(diagnostics, flush=True)
+            raise
+        finally:
+            subprocess.run(['docker', 'rm', '--force', name], capture_output=True, text=True, timeout=30)
+            host.close()
+        print(json.dumps({
+            'image': image,
+            'profile': 'integrated',
+            'status': 'Passed',
+            'endpoints': sorted(listeners.keys()),
+        }), flush=True)
 
 
 def main():
@@ -171,6 +276,8 @@ def main():
                             container.stop(signal.SIGINT)
                         finally:
                             container.close()
+                    if service == 'datahub-server':
+                        verify_integrated_profile(image)
                     print(json.dumps({'image': image, 'status': 'Passed', 'profile': provenance['profile'],
                                       'non_root': True, 'read_only_root': True, 'clean_git_inputs': provenance['clean_git_inputs']}), flush=True)
                 finally:

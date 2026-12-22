@@ -42,6 +42,8 @@ jobs:
           python3 -B -m unittest discover -s tests -p test_contract_evidence.py -v
           python3 -B -m unittest discover -s tests -p test_source_organization.py -v
           python3 -B -m unittest discover -s tests -p test_release_pipeline.py -v
+      - name: Check embedded web assets (CSP and Node tests)
+        run: make node-check
       - name: Validate Compose definitions
         env:
           MDH_IMAGE_PREFIX: mdh-source-check
