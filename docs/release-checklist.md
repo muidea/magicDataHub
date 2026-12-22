@@ -4,9 +4,18 @@
 
 ## 1. 线上发行基线档案
 
-### 当前 `master` / `v0.3.2` 锁定基线（原生应用无托管库声明 + 集成容器 MQTT 启动修复 + CI 镜像 Tag 规范化）
+### 当前 `master` / `v0.3.3` 锁定基线（Portal/Workbench 同源嵌入 + OAuth2 PKCE SSO + 全租户路由）
 
-- **Workspace 版本**：`0.3.2`（[Cargo.toml](../Cargo.toml#L6)）
+- **Workspace 版本**：`0.3.3`（[Cargo.toml](../Cargo.toml#L6)）
+- **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：
+  - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
+  - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
+  - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `698f42c1f47c32e3088dc5ec9463e20d8a306413`（`v0.1.1`）
+- **主要交付内容**：启用 `datahub-web-spa` 浏览器 PKCE SSO 与 `/datahub/api/v1/capabilities` 端点；`datahub-web` 静态响应切换为 `frame-ancestors 'self'` + `X-Frame-Options: SAMEORIGIN` 并对 API/令牌请求使用 `credentials: "omit"`；PKCE 回调往返保留 `?embedded=1` 与 `?namespace=` 提示；`orchestration.json` 启用 `allTenants` ingress 与 `initialAdminRoleRefs: ["datahub-platform-admin"]`；全部文档路径改为可移植相对路径，同步刷新 `magicDataHub-0.3.3-magicplatform-bundle.zip`。
+
+### 已发布的 `v0.3.2` 基线（原生应用无托管库声明 + 集成容器 MQTT 启动修复 + CI 镜像 Tag 规范化）
+
+- **Workspace 版本**：`0.3.2`
 - **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：
   - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
   - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
