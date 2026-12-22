@@ -72,8 +72,31 @@ function setSelectedNamespace(ns) {
   writeSessionKey(NS_KEY, ns);
   if (hasWindow) window.__MDH_ACTIVE_NAMESPACE = ns;
 }
-function isEmbeddedMode(search = hasWindow ? window.location.search : '') {
-  try { return new URLSearchParams(search).get('embedded') === '1'; } catch { return false; }
+function isEmbeddedMode(search) {
+  if (search !== undefined) {
+    try { return new URLSearchParams(search).get('embedded') === '1'; } catch { return false; }
+  }
+  if (!hasWindow) return false;
+  try {
+    if (new URLSearchParams(window.location.search).get('embedded') === '1') return true;
+  } catch { /* ignore malformed query */ }
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+export function buildCallbackCleanURL(currentHref, tx = null) {
+  const cleanUrl = new URL(currentHref);
+  ['code', 'state', 'error', 'error_description'].forEach(k => cleanUrl.searchParams.delete(k));
+  if (tx?.embedded) {
+    cleanUrl.searchParams.set('embedded', '1');
+  }
+  const nsHint = typeof tx?.namespace === 'string' ? tx.namespace.trim() : '';
+  if (nsHint && !cleanUrl.searchParams.get('namespace')) {
+    cleanUrl.searchParams.set('namespace', nsHint);
+  }
+  return cleanUrl.toString();
 }
 function getNamespaceHint(search = hasWindow ? window.location.search : '') {
   try { return (new URLSearchParams(search).get('namespace') || '').trim(); } catch { return ''; }
@@ -133,7 +156,9 @@ async function startOAuthAuthorize(caps, { prompt = '' } = {}) {
   const challenge = await sha256Base64Url(verifier);
   const state = randomBase64Url(24);
   const redirectUri = `${window.location.origin}${window.location.pathname}`;
-  writeSessionKey(PKCE_TX_KEY, JSON.stringify({ verifier, state, redirectUri }));
+  const embedded = isEmbeddedMode();
+  const namespace = getNamespaceHint();
+  writeSessionKey(PKCE_TX_KEY, JSON.stringify({ verifier, state, redirectUri, embedded, namespace }));
   const url = buildAuthorizeURL(window.location.origin, caps, {
     redirectUri,
     challenge,
@@ -161,14 +186,13 @@ async function resolveBrowserSSOToken(caps) {
   const oauthErr = url.searchParams.get('error');
 
   if (code || oauthErr) {
-    const cleanUrl = new URL(window.location.href);
-    ['code', 'state', 'error', 'error_description'].forEach(k => cleanUrl.searchParams.delete(k));
-    window.history.replaceState({}, document.title, cleanUrl.toString());
-
     const txRaw = readSessionKey(PKCE_TX_KEY);
     writeSessionKey(PKCE_TX_KEY, '');
     let tx = null;
     try { tx = txRaw ? JSON.parse(txRaw) : null; } catch { tx = null; }
+    const cleanHref = buildCallbackCleanURL(window.location.href, tx);
+    const cleanUrl = new URL(cleanHref);
+    window.history.replaceState({}, document.title, cleanHref);
 
     if (oauthErr) {
       if (oauthErr === 'login_required' || oauthErr === 'interaction_required') {
@@ -724,11 +748,15 @@ function configureBranding(caps, me) {
 }
 
 async function boot() {
-  const embedded = isEmbeddedMode();
-  if (embedded) {
-    document.documentElement.classList.add('is-embedded');
-  }
   const backLink = $('#back-to-portal-link');
+  const syncEmbeddedChrome = currentCaps => {
+    const embedded = isEmbeddedMode();
+    document.documentElement.classList.toggle('is-embedded', embedded);
+    if (backLink) {
+      backLink.hidden = embedded || !currentCaps || currentCaps.mode !== 'integrated';
+    }
+  };
+  syncEmbeddedChrome(null);
   let caps;
   try {
     const res = await fetch(`${apiBase}/capabilities`, {
@@ -741,9 +769,7 @@ async function boot() {
     return;
   }
   window.__MDH_CAPS = caps;
-  if (backLink) {
-    backLink.hidden = embedded || caps.mode !== 'integrated';
-  }
+  syncEmbeddedChrome(caps);
 
   const authResult = await ensureAuthenticated(caps);
   if (authResult?.pending) {
@@ -762,6 +788,7 @@ async function boot() {
     }
     return;
   }
+  syncEmbeddedChrome(caps);
   const me = authResult.data;
   window.__MDH_AUTH_ME = me;
   configureBranding(caps, me);

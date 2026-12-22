@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { buildAuthorizeURL, buildTokenRequestBody } from '../shell.js';
+import { buildAuthorizeURL, buildCallbackCleanURL, buildTokenRequestBody } from '../shell.js';
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const shellSource = fs.readFileSync(path.resolve(testDir, '../shell.js'), 'utf8');
@@ -66,4 +66,30 @@ test('shell.js and mqtt.js omit cookies on fetch calls and avoid localStorage', 
   assert.equal(mqttSource.includes("credentials: 'same-origin'"), false);
   assert.match(shellSource, /credentials:\s*'omit'/);
   assert.match(mqttSource, /credentials:\s*'omit'/);
+});
+
+test('buildCallbackCleanURL strips OAuth params and restores embedded/namespace from tx', () => {
+  const restored = new URL(
+    buildCallbackCleanURL(
+      'https://t001.local.vpc/datahub/?code=abc&state=xyz&error=login_required&error_description=none',
+      { embedded: true, namespace: 't001' },
+    ),
+  );
+  assert.equal(restored.searchParams.has('code'), false);
+  assert.equal(restored.searchParams.has('state'), false);
+  assert.equal(restored.searchParams.has('error'), false);
+  assert.equal(restored.searchParams.has('error_description'), false);
+  assert.equal(restored.searchParams.get('embedded'), '1');
+  assert.equal(restored.searchParams.get('namespace'), 't001');
+
+  const standalone = new URL(
+    buildCallbackCleanURL('https://t001.local.vpc/datahub/?code=abc&state=xyz', {
+      embedded: false,
+      namespace: '',
+    }),
+  );
+  assert.equal(standalone.searchParams.has('embedded'), false);
+  assert.equal(standalone.searchParams.has('namespace'), false);
+  assert.equal(standalone.searchParams.has('code'), false);
+  assert.equal(standalone.searchParams.has('state'), false);
 });
