@@ -4,9 +4,18 @@
 
 ## 1. 线上发行基线档案
 
-### 当前 `master` / `v0.3.3` 锁定基线（Portal/Workbench 同源嵌入 + OAuth2 PKCE SSO + 全租户路由）
+### 当前 `master` / `v0.3.4` 锁定基线（OIDC 必填 `nonce` + `id_token` 校验 + 有界静默 SSO 重试）
 
-- **Workspace 版本**：`0.3.3`（[Cargo.toml](../Cargo.toml#L6)）
+- **Workspace 版本**：`0.3.4`（[Cargo.toml](../Cargo.toml#L6)）
+- **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：
+  - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
+  - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
+  - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `698f42c1f47c32e3088dc5ec9463e20d8a306413`（`v0.1.1`）
+- **主要交付内容**：修复浏览器 SSO `/oauth/authorize` 缺失 `magicCas` 必填 `nonce` 参数导致的 `400 nonce is required`，补齐零依赖 `id_token` `nonce` 校验与 `access_denied` 中文提示，并将 `SSO_RETRY_FLAG_KEY` 替换为 15s 有界重试窗口（消除同标签跳 `/login/` 返回后跳过 `prompt=none` 的重定向循环）；同步刷新 `magicDataHub-0.3.4-magicplatform-bundle.zip`。
+
+### 已发布的 `v0.3.3` 基线（Portal/Workbench 同源嵌入 + OAuth2 PKCE SSO + 全租户路由）
+
+- **Workspace 版本**：`0.3.3`
 - **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：
   - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
   - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
