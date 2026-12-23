@@ -4,9 +4,18 @@
 
 ## 1. 线上发行基线档案
 
-### 当前 `master` / `v0.3.5` 锁定基线（原生应用响应式布局 + 短视口弹窗 + `scrollTop` 复位）
+### 当前 `master` / `v0.3.6` 锁定基线（CAS JWT `namespace_scope` 数组兼容 + SSO 401 循环熔断）
 
-- **Workspace 版本**：`0.3.5`（[Cargo.toml](../Cargo.toml#L6)）
+- **Workspace 版本**：`0.3.6`（[Cargo.toml](../Cargo.toml#L6)）
+- **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：
+  - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
+  - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
+  - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `698f42c1f47c32e3088dc5ec9463e20d8a306413`（`v0.1.1`）
+- **主要交付内容**：修复 `cas_auth.rs` 兼容 CAS JWT `namespace_scope: Option<StringOrVec>` 数组格式并从 `sub: "account:<id>"` 推导 `account_id`，`datahub-web` 区分 `503`/`401` 鉴权错误且日志脱敏，`shell.js` 仅在 `/auth/me` 200 后清零重试计数以阻断 SSO 401 重定向死循环；同步刷新 `magicDataHub-0.3.6-magicplatform-bundle.zip`。
+
+### 已发布的 `v0.3.5` 基线（原生应用响应式布局 + 短视口弹窗 + `scrollTop` 复位）
+
+- **Workspace 版本**：`0.3.5`
 - **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：
   - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
   - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
