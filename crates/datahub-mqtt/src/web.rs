@@ -168,17 +168,20 @@ struct MqttWebState {
     capability: Arc<()>,
     hub: ExternalEventHub,
     registry: Option<Arc<TenantMqttRegistry>>,
+    memory_budget_bytes: usize,
 }
 
 pub(crate) fn router(
     capability: Arc<()>,
     hub: ExternalEventHub,
     registry: Option<Arc<TenantMqttRegistry>>,
+    memory_budget_bytes: usize,
 ) -> Router {
     let state = MqttWebState {
         capability,
         hub,
         registry,
+        memory_budget_bytes,
     };
     Router::new()
         .route("/mqtt.js", get(mqtt_javascript))
@@ -336,9 +339,21 @@ async fn call_json<T: Serialize>(
     }
 }
 
+fn stats_json_with_budget(
+    stats: &modorch_mqtt::BrokerStatus,
+    memory_budget_bytes: usize,
+) -> serde_json::Value {
+    let mut value = serde_json::to_value(stats).unwrap_or_else(|_| json!({}));
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert("memory_budget_bytes".into(), json!(memory_budget_bytes));
+    }
+    value
+}
+
 async fn get_stats(State(state): State<MqttWebState>) -> Response {
+    let budget = state.memory_budget_bytes;
     call_json(&state, AdminRequest::BrokerStats, |reply| match reply {
-        AdminReply::Stats(stats) => Some(stats),
+        AdminReply::Stats(stats) => Some(stats_json_with_budget(&stats, budget)),
         _ => None,
     })
     .await
@@ -781,8 +796,11 @@ async fn ns_get_stats(State(state): State<MqttWebState>, Path(ns): Path<String>)
         Err(resp) => return *resp,
     };
     let domain = registry.get_domain(&ns);
+    let budget = state.memory_budget_bytes;
     call_json(&state, AdminRequest::BrokerStats, |reply| match reply {
-        AdminReply::Stats(stats) => Some(json!({ "domain": domain, "broker": stats })),
+        AdminReply::Stats(stats) => {
+            Some(json!({ "domain": domain, "broker": stats_json_with_budget(&stats, budget) }))
+        }
         _ => None,
     })
     .await
@@ -1313,4 +1331,24 @@ async fn ns_get_events(
         },
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stats_json_includes_inflight_and_memory_budget() {
+        let status = modorch_mqtt::BrokerStatus {
+            active: true,
+            inflight: 7,
+            memory_used_bytes: 2048,
+            ..Default::default()
+        };
+        let payload = stats_json_with_budget(&status, 64 * 1024 * 1024);
+        assert_eq!(payload["active"], true);
+        assert_eq!(payload["inflight"], 7);
+        assert_eq!(payload["memory_used_bytes"], 2048);
+        assert_eq!(payload["memory_budget_bytes"], 64 * 1024 * 1024);
+    }
 }

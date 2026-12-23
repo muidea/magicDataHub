@@ -7,9 +7,11 @@ import { fileURLToPath } from 'node:url';
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.resolve(testDir, '..');
-const webFiles = ['index.html', 'shell.js', 'style.css'].map((name) =>
-  path.join(webDir, name),
-);
+const mqttWebFile = path.resolve(webDir, '../../datahub-mqtt/web/mqtt.js');
+const webFiles = [
+  ...['index.html', 'shell.js', 'style.css'].map((name) => path.join(webDir, name)),
+  mqttWebFile,
+];
 
 const cspRules = [
   ['inline-event', /(?<![a-zA-Z0-9_-])on[a-zA-Z]+\s*=/gi],
@@ -22,11 +24,12 @@ const cspRules = [
   ['setAttribute-style', /setAttribute\s*\(\s*['"]style['"]/gi],
 ];
 
-test('embedded shell.js passes Node syntax check', () => {
+test('embedded shell.js and mqtt.js pass Node syntax check', () => {
   execFileSync(process.execPath, ['--check', path.join(webDir, 'shell.js')]);
+  execFileSync(process.execPath, ['--check', mqttWebFile]);
 });
 
-test('embedded datahub-web assets obey zero-inline CSP rules', () => {
+test('embedded datahub-web and mqtt.js assets obey zero-inline CSP rules', () => {
   const hits = [];
   for (const filePath of webFiles) {
     const content = fs.readFileSync(filePath, 'utf8');
@@ -43,7 +46,7 @@ test('embedded datahub-web assets obey zero-inline CSP rules', () => {
   assert.deepEqual(hits, []);
 });
 
-test('embedded datahub-web defines progressive breakpoints and resets dialog scrollTop', () => {
+test('embedded datahub-web aligns --magic-* tokens, hides duplicate chrome, and resets dialog scrollTop', () => {
   const css = fs.readFileSync(path.join(webDir, 'style.css'), 'utf8');
   const shell = fs.readFileSync(path.join(webDir, 'shell.js'), 'utf8');
   assert.match(css, /@media\(max-width:1120px\)/);
@@ -52,6 +55,20 @@ test('embedded datahub-web defines progressive breakpoints and resets dialog scr
   assert.match(css, /100dvh/);
   assert.match(css, /dialog\[open\]/);
   assert.match(css, /scrollbar-gutter:stable/);
+  assert.match(css, /--magic-canvas-bg:#f5f7fb/);
+  assert.match(css, /--magic-surface-radius:12px/);
+  assert.match(css, /\.is-embedded \.brand,\.is-embedded \.sidebar-bottom,\.is-embedded footer/);
   assert.match(shell, /function resetDialogScroll\(dialog\)/);
   assert.match(shell, /new MutationObserver/);
+  assert.match(shell, /magicplatform:context/);
+  assert.match(shell, /magicplatform:title/);
+});
+
+test('mqtt.js uses BrokerStatus.inflight, guards fmtBytes, and normalizes background poll stats', () => {
+  const mqtt = fs.readFileSync(mqttWebFile, 'utf8');
+  assert.doesNotMatch(mqtt, /inflight_messages/);
+  assert.match(mqtt, /s\.inflight\s*\?\?\s*0/);
+  assert.match(mqtt, /Number\.isFinite\(n\)/);
+  assert.match(mqtt, /formatMemoryBudget\(s\.memory_used_bytes,\s*s\.memory_budget_bytes\)/);
+  assert.match(mqtt, /updateNavCounts\(normalizeStats\(raw\)\)/);
 });

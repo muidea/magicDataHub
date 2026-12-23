@@ -107,6 +107,11 @@ function postHostMessage(payload) {
   if (!window.parent || window.parent === window) return;
   window.parent.postMessage(payload, window.location.origin);
 }
+function postHostTitle(title) {
+  const clean = typeof title === 'string' ? title.trim().slice(0, 80) : '';
+  if (!clean) return;
+  postHostMessage({ type: 'magicplatform:title', title: clean });
+}
 function toBase64Url(bytes) {
   let binary = '';
   bytes.forEach(b => { binary += String.fromCharCode(b); });
@@ -323,7 +328,7 @@ if (hasWindow) {
     const token = getToken();
     return token ? { Authorization: `Bearer ${token}` } : null;
   };
-  window.__MDH_SHELL = { el, replace, toast, $ };
+  window.__MDH_SHELL = { el, replace, toast, $, postTitle: postHostTitle };
 }
 
 async function apiFetch(path, options = {}) {
@@ -468,6 +473,8 @@ function syncNavActive(page) {
 let activePortalPage = null;
 let templateDraft = { id: null, name: '', description: '', sql: 'SELECT 1 AS ok;' };
 let cachedTemplates = [];
+let manualNamespaceOverride = false;
+let hostDefaultNamespace = '';
 
 function currentNs() {
   const me = window.__MDH_AUTH_ME;
@@ -481,36 +488,62 @@ function renderNamespaceSwitcher(caps, me) {
     return;
   }
   const nsHint = getNamespaceHint();
-  const initial = getSelectedNamespace(nsHint || me.activeNamespace || me.namespace || caps.default_namespace || '');
+  hostDefaultNamespace = nsHint || me.activeNamespace || me.namespace || caps.default_namespace || '';
+  const initial = getSelectedNamespace(hostDefaultNamespace);
   setSelectedNamespace(initial);
   const available = Array.isArray(me.availableNamespaces) ? me.availableNamespaces : [];
   if (me.isPlatformAdmin && caps.namespace_scope === '*') {
+    const candidates = Array.from(new Set([
+      ...available,
+      me.activeNamespace,
+      me.namespace,
+      caps.default_namespace,
+      nsHint,
+      initial,
+    ].filter(v => typeof v === 'string' && v.trim())));
+    const datalist = el('datalist', { id: 'ns-candidates' },
+      candidates.map(ns => el('option', { value: ns })));
     const input = el('input', {
       type: 'text',
       class: 'ns-input mono',
+      list: 'ns-candidates',
       'aria-label': '目标命名空间',
       value: initial,
       placeholder: 'namespace',
     });
+    const isOverridden = Boolean(hostDefaultNamespace && initial !== hostDefaultNamespace);
+    const applyNamespace = next => {
+      const clean = (next || '').trim();
+      if (!clean) return;
+      manualNamespaceOverride = clean !== hostDefaultNamespace;
+      setSelectedNamespace(clean);
+      renderNamespaceSwitcher(caps, me);
+      toast(`已切换至命名空间 ${clean}`);
+      if (activePortalPage) activatePortalPage(activePortalPage);
+      else window.__MDH_MQTT?.refresh?.();
+    };
     const applyBtn = el('button', {
       type: 'button',
       class: 'small',
-      onclick: () => {
-        const next = input.value.trim();
-        if (!next) return;
-        setSelectedNamespace(next);
-        toast(`已切换至命名空间 ${next}`);
-        if (activePortalPage) activatePortalPage(activePortalPage);
-        else window.__MDH_MQTT?.refresh?.();
-      },
+      onclick: () => applyNamespace(input.value),
     }, '切换');
-    replace(host, el('span', { class: 'ns-label' }, '空间'), input, applyBtn);
+    const overrideWrap = isOverridden
+      ? el('span', { class: 'ns-override-wrap' },
+        el('span', { class: 'badge warn' }, '跨空间'),
+        el('button', {
+          type: 'button',
+          class: 'small',
+          onclick: () => applyNamespace(hostDefaultNamespace),
+        }, '复位'))
+      : null;
+    replace(host, el('span', { class: 'ns-label' }, '空间'), input, datalist, applyBtn, overrideWrap);
     host.hidden = false;
   } else if (available.length > 0) {
     const select = el('select', {
       'aria-label': '选择命名空间',
       class: 'ns-select mono',
       onchange: e => {
+        manualNamespaceOverride = e.target.value !== hostDefaultNamespace;
         setSelectedNamespace(e.target.value);
         if (activePortalPage) activatePortalPage(activePortalPage);
         else window.__MDH_MQTT?.refresh?.();
@@ -536,6 +569,7 @@ function renderConnectionGuide(caps, me) {
   $('#page-title').textContent = '接入指南';
   $('#page-subtitle').textContent = '查看当前命名空间的 PGWire 与 MQTT 协议接入参数及安全要求';
   $('#breadcrumb').textContent = `接入指南 / ${ns}`;
+  postHostTitle(`接入指南 · ${ns}`);
   $('#stats').hidden = true;
   replace($('#page-actions'));
 
@@ -578,6 +612,7 @@ async function renderSqlTemplatesPage(me) {
   $('#page-title').textContent = 'SQL 探索与模板';
   $('#page-subtitle').textContent = `维护命名空间 ${ns} 下的可复用 SQL 模板（原子 0600 JSON 持久化）`;
   $('#breadcrumb').textContent = `联邦引擎 / SQL 模板 / ${ns}`;
+  postHostTitle(`SQL 模板 · ${ns}`);
   $('#stats').hidden = true;
   replace($('#page-actions'),
     el('button', { type: 'button', onclick: () => renderSqlTemplatesPage(me) }, '↻ 刷新模板'));
@@ -706,6 +741,7 @@ async function renderPlatformAdminPage(caps) {
   $('#page-title').textContent = '平台管理总览';
   $('#page-subtitle').textContent = '跨租户实例状态、Broker 全局统计与资源配置';
   $('#breadcrumb').textContent = '平台管理 / 总览';
+  postHostTitle('平台管理总览');
   $('#stats').hidden = true;
   replace($('#page-actions'),
     el('button', { type: 'button', onclick: () => renderPlatformAdminPage(caps) }, '↻ 刷新'));
@@ -852,7 +888,33 @@ async function boot() {
       });
       observer.observe(dialogNode, { attributes: true, attributeFilter: ['open'] });
     });
+    const breadcrumbNode = $('#breadcrumb');
+    if (breadcrumbNode) {
+      let lastTitle = '';
+      const titleObserver = new MutationObserver(() => {
+        const nextTitle = (breadcrumbNode.textContent || '').trim();
+        if (nextTitle && nextTitle !== '加载中…' && nextTitle !== lastTitle) {
+          lastTitle = nextTitle;
+          postHostTitle(nextTitle);
+        }
+      });
+      titleObserver.observe(breadcrumbNode, { childList: true, characterData: true, subtree: true });
+    }
   }
+  window.addEventListener('message', event => {
+    if (event.origin !== window.location.origin) return;
+    const data = event.data;
+    if (!data || typeof data !== 'object' || data.type !== 'magicplatform:context') return;
+    const incomingNs = typeof data.namespace === 'string' ? data.namespace.trim() : '';
+    if (!incomingNs || manualNamespaceOverride) return;
+    hostDefaultNamespace = incomingNs;
+    if (currentNs() !== incomingNs && window.__MDH_CAPS && window.__MDH_AUTH_ME) {
+      setSelectedNamespace(incomingNs);
+      renderNamespaceSwitcher(window.__MDH_CAPS, window.__MDH_AUTH_ME);
+      if (activePortalPage) activatePortalPage(activePortalPage);
+      else window.__MDH_MQTT?.refresh?.();
+    }
+  });
   const backLink = $('#back-to-portal-link');
   const syncEmbeddedChrome = currentCaps => {
     const embedded = isEmbeddedMode();

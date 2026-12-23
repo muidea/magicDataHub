@@ -167,7 +167,7 @@
         "enabled": true,
         "showName": "magicDataHub",
         "category": "data",
-        "description": "Multi-tenant federated SQL engine and MQTT broker",
+        "description": "多租户联邦 SQL 引擎与 MQTT 消息代理管理控制台",
         "launchPath": "/",
         "openMode": "sameTab"
       }

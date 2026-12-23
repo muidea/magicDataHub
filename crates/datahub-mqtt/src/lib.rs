@@ -128,6 +128,7 @@ impl Plan {
         let capability = Arc::new(());
         self.web_bridge = Some((bridge_sub_id, Arc::clone(&capability)));
         let registry = self.registry.clone();
+        let memory_budget_bytes = self.config.memory_budget_bytes;
         WebContribution {
             service: "mqtt",
             requires: vec![],
@@ -137,6 +138,7 @@ impl Plan {
                     Arc::clone(&capability),
                     ctx.event_hub.external(),
                     registry.clone(),
+                    memory_budget_bytes,
                 )
             })),
             wrapper: None,

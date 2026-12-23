@@ -3,12 +3,13 @@ const { el, replace, toast, $ } = window.__MDH_SHELL;
 const state = {
   activePage: null,
   stats: null,
+  domain: null,
   clients: [],
   clientsAfter: null,
   clientsHistory: [],
   clientsNext: null,
   search: '',
-  onlineOnly: false,
+  showOnlineOnly: false,
   events: [],
   eventFilter: 'all',
   topicTab: 'filters',
@@ -77,9 +78,22 @@ async function api(path, options = {}) {
 }
 
 function fmtBytes(bytes) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n < 0) return '—';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MiB`;
+}
+
+function formatMemoryBudget(usedBytes, budgetBytes) {
+  const used = Number(usedBytes);
+  const budget = Number(budgetBytes);
+  const usedText = fmtBytes(used);
+  if (!Number.isFinite(budget) || budget <= 0) return usedText;
+  const pct = Number.isFinite(used) && used >= 0
+    ? Math.min(999, Math.round((used / budget) * 100))
+    : 0;
+  return `${usedText} / ${fmtBytes(budget)} (${pct}%)`;
 }
 
 function fmtTime(ms) {
@@ -135,28 +149,31 @@ function renderOverview() {
   }
   const metrics = [
     ['Broker 状态', s.active ? '运行中 (Active)' : '未激活'],
-    ['当前 TCP/WS 连接', s.connections],
-    ['会话总数', s.sessions],
-    ['活跃订阅数', s.subscriptions],
-    ['保留消息数 (Retained)', s.retained],
-    ['在途 QoS1/2 (Inflight)', s.inflight_messages],
-    ['离线/待发消息', `${s.pending_messages} (${fmtBytes(s.pending_bytes)})`],
-    ['收到消息数', s.received_publications],
-    ['发出消息数', s.sent_publications],
-    ['接收字节数', fmtBytes(s.bytes_received)],
-    ['发送字节数', fmtBytes(s.bytes_sent)],
-    ['内存预算使用', `${fmtBytes(s.memory_used_bytes)} / ${fmtBytes(s.memory_budget_bytes)}`],
-    ['接管/重连次数', s.reconnects],
-    ['认证拒绝次数', s.auth_rejections],
-    ['超时断开次数', s.timeouts],
-    ['慢写入客户端断开', s.slow_writers],
+    ['在途 QoS1/2 (Inflight)', s.inflight ?? 0],
+    ['离线 / 待发消息', `${s.pending_messages ?? 0} (${fmtBytes(s.pending_bytes)})`],
+    ['消息收 / 发总数', `${s.received_publications ?? 0} / ${s.sent_publications ?? 0}`],
+    ['网络吞吐 (收 / 发)', `${fmtBytes(s.bytes_received)} / ${fmtBytes(s.bytes_sent)}`],
+    ['内存预算使用', formatMemoryBudget(s.memory_used_bytes, s.memory_budget_bytes)],
+    ['慢写入断开', s.slow_writers ?? 0],
+    ['入站 QoS2 / 待发遗嘱', `${s.incoming_qos2 ?? 0} / ${s.pending_wills ?? 0}`],
   ];
+
+  const domain = state.domain;
+  const domainMeta = domain
+    ? el('span', { class: 'domain-meta' },
+      el('span', { class: `badge ${domain.enabled ? 'good' : 'warn'}` }, domain.enabled ? '本空间已启用' : '本空间未启用'),
+      Array.isArray(domain.allowed_protocols) && domain.allowed_protocols.length
+        ? el('span', { class: 'badge info' }, `协议 ${domain.allowed_protocols.join(' / ')}`)
+        : null)
+    : null;
 
   const recentTakeovers = state.events.filter(e => e.kind === 'taken_over' || e.kind === 'rejected' || e.kind === 'timeout').slice(0, 8);
   replace($('#content'),
     el('section', { class: 'panel' },
       el('div', { class: 'panel-heading' },
-        el('div', {}, el('h3', {}, 'Broker 运行指标'), el('p', {}, `Generation #${s.generation} · 实时聚合统计`)),
+        el('div', {},
+          el('div', { class: 'heading-with-badge' }, el('h3', {}, 'Broker 运行指标'), domainMeta),
+          el('p', {}, `Generation #${s.generation ?? 0} · 实时聚合统计（核心状态与吞吐）`)),
         el('button', { type: 'button', class: 'small', onclick: () => activate('mqtt-topics') }, 'Topic 管理 →')),
       el('div', { class: 'panel-body' },
         el('div', { class: 'metric-grid' }, metrics.map(([k, v]) =>
@@ -188,9 +205,9 @@ function renderClients() {
     el('label', { class: 'check-field' },
       el('input', {
         type: 'checkbox',
-        checked: state.onlineOnly,
+        checked: state.showOnlineOnly,
         onchange: e => {
-          state.onlineOnly = e.target.checked;
+          state.showOnlineOnly = e.target.checked;
           state.clientsAfter = null;
           state.clientsHistory = [];
           loadClients();
@@ -676,7 +693,7 @@ async function loadClients() {
   const qs = new URLSearchParams({ limit: '50' });
   if (state.clientsAfter) qs.set('after', state.clientsAfter);
   if (state.search.trim()) qs.set('search', state.search.trim());
-  if (state.onlineOnly) qs.set('online_only', 'true');
+  if (state.showOnlineOnly) qs.set('online_only', 'true');
   const data = await api(`clients?${qs}`);
   state.clients = data.items;
   state.clientsNext = data.next;
@@ -725,7 +742,9 @@ function normalizeStats(data) {
 }
 
 async function refreshStatsOnly() {
-  const stats = normalizeStats(await api('stats'));
+  const rawStats = await api('stats');
+  state.domain = rawStats && rawStats.domain ? rawStats.domain : null;
+  const stats = normalizeStats(rawStats);
   state.stats = stats;
   updateNavCounts(stats);
   if (state.activePage) renderTopStats(stats);
@@ -736,6 +755,7 @@ async function refresh() {
   state.loading = true;
   try {
     const [rawStats, events] = await Promise.all([api('stats'), api('events?limit=150')]);
+    state.domain = rawStats && rawStats.domain ? rawStats.domain : null;
     const stats = normalizeStats(rawStats);
     state.stats = stats;
     state.events = events.items;
@@ -769,6 +789,7 @@ function renderPageHeader() {
   $('#page-title').textContent = title;
   $('#page-subtitle').textContent = subtitle;
   $('#breadcrumb').textContent = `MQTT 消息 / ${title}`;
+  window.__MDH_SHELL?.postTitle?.(`MQTT · ${title}`);
 
   const toggle = el('label', { class: 'check-field' },
     el('input', {
@@ -807,7 +828,7 @@ setInterval(() => {
     } else if (state.activePage) {
       refresh().catch(() => {});
     } else {
-      api('stats').then(updateNavCounts).catch(() => {});
+      api('stats').then((raw) => updateNavCounts(normalizeStats(raw))).catch(() => {});
     }
   }
 }, 3000);
