@@ -224,6 +224,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .is-embedded .nav>span:first-child{font-size:15px}
 .is-embedded .workspace{margin-left:232px}
 .is-embedded .topbar{margin:8px 14px 0;min-height:40px;height:auto;padding:6px 14px;border:1px solid var(--magic-surface-border);border-radius:var(--magic-surface-radius);box-shadow:var(--magic-surface-shadow)}
+.is-embedded .topbar strong{font-weight:400;color:var(--magic-text-muted)}
 .is-embedded main{padding:12px 14px 18px;max-width:none}
 .is-embedded .page-heading{margin-bottom:14px;gap:12px}
 .is-embedded h1{font-size:20px;margin:0 0 2px}

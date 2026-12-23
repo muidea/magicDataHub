@@ -275,7 +275,7 @@ async function resolveBrowserSSOToken(caps) {
           notifyAuthRequired(caps, tx?.redirectUri || cleanUrl.pathname);
           return { token: '', pending: true };
         }
-        return { token: '', error: '统一认证会话未生效，请刷新页面或点击「新标签独立打开」后重试。' };
+        return { token: '', error: '统一认证会话未生效，请刷新页面或返回门户重新进入后重试。' };
       }
       if (oauthErr === 'access_denied') {
         return { token: '', error: '当前账号暂无访问该应用的授权，请联系空间管理员在「应用部署 → 访问分配」中授予角色。' };
