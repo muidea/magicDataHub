@@ -46,6 +46,7 @@ const TOKEN_KEY = 'mdh.web.token';
 const NS_KEY = 'mdh.web.namespace';
 const PKCE_TX_KEY = 'mdh.oauth.pkceTx';
 const SSO_RETRY_FLAG_KEY = 'mdh.oauth.silentAttempted';
+const SSO_RETRY_WINDOW_MS = 15000;
 let memoryToken = '';
 
 function readSessionKey(key) {
@@ -111,6 +112,57 @@ function toBase64Url(bytes) {
   bytes.forEach(b => { binary += String.fromCharCode(b); });
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
+function fromBase64UrlToUTF8(input) {
+  if (typeof input !== 'string' || !input || !/^[A-Za-z0-9_-]+$/.test(input)) {
+    throw new Error('Invalid base64url segment');
+  }
+  const normalized = input.replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (normalized.length % 4)) % 4;
+  const binary = atob(normalized + '='.repeat(padLen));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+}
+export function verifyIDTokenNonce(idToken, expectedNonce) {
+  if (!idToken) return true;
+  if (typeof idToken !== 'string' || typeof expectedNonce !== 'string' || !expectedNonce.trim()) {
+    return false;
+  }
+  const parts = idToken.split('.');
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return false;
+  try {
+    const payload = JSON.parse(fromBase64UrlToUTF8(parts[1]));
+    return Boolean(payload && typeof payload.nonce === 'string' && payload.nonce === expectedNonce);
+  } catch {
+    return false;
+  }
+}
+export function readSSORetryState(now = Date.now()) {
+  const raw = readSessionKey(SSO_RETRY_FLAG_KEY);
+  if (!raw) return { count: 0, ts: 0 };
+  let parsed = null;
+  try { parsed = JSON.parse(raw); } catch { return { count: 0, ts: 0 }; }
+  const count = Number(parsed?.count);
+  const ts = Number(parsed?.ts);
+  if (!Number.isFinite(count) || !Number.isFinite(ts) || count <= 0 || ts <= 0 || now < ts || now - ts > SSO_RETRY_WINDOW_MS) {
+    return { count: 0, ts: 0 };
+  }
+  return { count: Math.floor(count), ts };
+}
+export function recordSSORetry(now = Date.now()) {
+  const current = readSSORetryState(now);
+  const next = {
+    count: current.count > 0 ? current.count + 1 : 1,
+    ts: current.count > 0 ? current.ts : now,
+  };
+  writeSessionKey(SSO_RETRY_FLAG_KEY, JSON.stringify(next));
+  return next;
+}
+export function clearSSORetryFlag() {
+  writeSessionKey(SSO_RETRY_FLAG_KEY, '');
+}
 function randomBase64Url(length = 32) {
   const buf = new Uint8Array(length);
   crypto.getRandomValues(buf);
@@ -121,7 +173,11 @@ async function sha256Base64Url(text) {
   return toBase64Url(new Uint8Array(digest));
 }
 
-export function buildAuthorizeURL(origin, caps, { redirectUri, challenge, state, prompt = '' }) {
+export function buildAuthorizeURL(origin, caps, { redirectUri, challenge, state, nonce, prompt = '' }) {
+  const cleanNonce = (nonce || '').trim();
+  if (!cleanNonce) {
+    throw new Error('OAuth nonce is required');
+  }
   const authorizeUrl = new URL(caps.oauth_authorize_path || '/oauth/authorize', origin);
   authorizeUrl.searchParams.set('response_type', 'code');
   authorizeUrl.searchParams.set('client_id', caps.oauth_client_id);
@@ -133,6 +189,7 @@ export function buildAuthorizeURL(origin, caps, { redirectUri, challenge, state,
   authorizeUrl.searchParams.set('code_challenge', challenge);
   authorizeUrl.searchParams.set('code_challenge_method', 'S256');
   authorizeUrl.searchParams.set('state', state);
+  authorizeUrl.searchParams.set('nonce', cleanNonce);
   if (prompt) authorizeUrl.searchParams.set('prompt', prompt);
   return authorizeUrl.toString();
 }
@@ -155,14 +212,16 @@ async function startOAuthAuthorize(caps, { prompt = '' } = {}) {
   const verifier = randomBase64Url(48);
   const challenge = await sha256Base64Url(verifier);
   const state = randomBase64Url(24);
+  const nonce = randomBase64Url(24);
   const redirectUri = `${window.location.origin}${window.location.pathname}`;
   const embedded = isEmbeddedMode();
   const namespace = getNamespaceHint();
-  writeSessionKey(PKCE_TX_KEY, JSON.stringify({ verifier, state, redirectUri, embedded, namespace }));
+  writeSessionKey(PKCE_TX_KEY, JSON.stringify({ verifier, state, nonce, redirectUri, embedded, namespace }));
   const url = buildAuthorizeURL(window.location.origin, caps, {
     redirectUri,
     challenge,
     state,
+    nonce,
     prompt,
   });
   window.location.replace(url);
@@ -196,8 +255,16 @@ async function resolveBrowserSSOToken(caps) {
 
     if (oauthErr) {
       if (oauthErr === 'login_required' || oauthErr === 'interaction_required') {
-        notifyAuthRequired(caps, tx?.redirectUri || cleanUrl.pathname);
-        return { token: '', pending: true };
+        const retry = readSSORetryState();
+        if (retry.count < 1) {
+          recordSSORetry();
+          notifyAuthRequired(caps, tx?.redirectUri || cleanUrl.pathname);
+          return { token: '', pending: true };
+        }
+        return { token: '', error: '统一认证会话未生效，请刷新页面或点击「新标签独立打开」后重试。' };
+      }
+      if (oauthErr === 'access_denied') {
+        return { token: '', error: '当前账号暂无访问该应用的授权，请联系空间管理员在「应用部署 → 访问分配」中授予角色。' };
       }
       return { token: '', error: `统一认证失败 (${oauthErr})` };
     }
@@ -223,7 +290,10 @@ async function resolveBrowserSSOToken(caps) {
         error: tokenPayload?.error_description || '换取访问令牌失败，请刷新页面重试。',
       };
     }
-    writeSessionKey(SSO_RETRY_FLAG_KEY, '');
+    if (tokenPayload.id_token && !verifyIDTokenNonce(tokenPayload.id_token, tx.nonce)) {
+      return { token: '', error: '身份令牌校验失败，请刷新页面重试。' };
+    }
+    clearSSORetryFlag();
     saveToken(tokenPayload.access_token);
     return { token: tokenPayload.access_token };
   }
@@ -231,11 +301,6 @@ async function resolveBrowserSSOToken(caps) {
   const existing = getToken();
   if (existing) return { token: existing };
 
-  if (readSessionKey(SSO_RETRY_FLAG_KEY) === '1') {
-    notifyAuthRequired(caps, window.location.pathname);
-    return { token: '', pending: true };
-  }
-  writeSessionKey(SSO_RETRY_FLAG_KEY, '1');
   await startOAuthAuthorize(caps, { prompt: 'none' });
   return { token: '', pending: true };
 }
@@ -265,8 +330,8 @@ async function apiFetch(path, options = {}) {
   const body = await res.json().catch(() => ({}));
   if (res.status === 401 && hasWindow && window.__MDH_CAPS?.sso_enabled) {
     saveToken('');
-    if (readSessionKey(SSO_RETRY_FLAG_KEY) !== '1') {
-      writeSessionKey(SSO_RETRY_FLAG_KEY, '1');
+    if (readSSORetryState().count < 1) {
+      recordSSORetry();
       notifyAuthRequired(window.__MDH_CAPS, window.location.pathname);
     }
   }
@@ -300,16 +365,16 @@ async function ensureAuthenticated(caps) {
 
     const res = await fetchAuthMe(sso.token);
     if (res.ok) {
-      writeSessionKey(SSO_RETRY_FLAG_KEY, '');
+      clearSSORetryFlag();
       return { ok: true, data: res.data };
     }
     if (res.status === 401) {
       saveToken('');
-      if (readSessionKey(SSO_RETRY_FLAG_KEY) === '1') {
+      if (readSSORetryState().count >= 1) {
         notifyAuthRequired(caps, window.location.pathname);
         return { ok: false, pending: true };
       }
-      writeSessionKey(SSO_RETRY_FLAG_KEY, '1');
+      recordSSORetry();
       await startOAuthAuthorize(caps, { prompt: 'none' });
       return { ok: false, pending: true };
     }
@@ -737,7 +802,7 @@ function configureBranding(caps, me) {
       class: 'small logout-btn',
       onclick: () => {
         saveToken('');
-        writeSessionKey(SSO_RETRY_FLAG_KEY, '');
+        clearSSORetryFlag();
         setSelectedNamespace('');
         if (caps.sso_enabled) window.location.assign('/portal/');
         else location.reload();

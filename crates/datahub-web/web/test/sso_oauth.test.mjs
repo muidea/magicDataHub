@@ -4,7 +4,15 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { buildAuthorizeURL, buildCallbackCleanURL, buildTokenRequestBody } from '../shell.js';
+import {
+  buildAuthorizeURL,
+  buildCallbackCleanURL,
+  buildTokenRequestBody,
+  clearSSORetryFlag,
+  readSSORetryState,
+  recordSSORetry,
+  verifyIDTokenNonce,
+} from '../shell.js';
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const shellSource = fs.readFileSync(path.resolve(testDir, '../shell.js'), 'utf8');
@@ -13,7 +21,31 @@ const mqttSource = fs.readFileSync(
   'utf8',
 );
 
-test('buildAuthorizeURL emits PKCE S256, explicit client_namespace, and optional prompt=none', () => {
+function makeJWT(payloadObj) {
+  const encode = v => Buffer.from(JSON.stringify(v)).toString('base64url');
+  return `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode(payloadObj)}.sig`;
+}
+
+function withMockSessionStorage(fn) {
+  const store = new Map();
+  const prevStorage = globalThis.sessionStorage;
+  globalThis.sessionStorage = {
+    getItem: k => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: k => store.delete(k),
+  };
+  try {
+    return fn(store);
+  } finally {
+    if (prevStorage === undefined) {
+      delete globalThis.sessionStorage;
+    } else {
+      globalThis.sessionStorage = prevStorage;
+    }
+  }
+}
+
+test('buildAuthorizeURL emits PKCE S256, explicit client_namespace, required nonce, and optional prompt=none', () => {
   const caps = {
     oauth_client_id: 'pub_datahub_1',
     oauth_client_namespace: 'panel',
@@ -25,6 +57,7 @@ test('buildAuthorizeURL emits PKCE S256, explicit client_namespace, and optional
       redirectUri: 'https://t001.local.vpc/datahub/',
       challenge: 'challenge-123',
       state: 'state-456',
+      nonce: 'nonce-789',
       prompt: 'none',
     }),
   );
@@ -37,8 +70,53 @@ test('buildAuthorizeURL emits PKCE S256, explicit client_namespace, and optional
   assert.equal(url.searchParams.get('code_challenge'), 'challenge-123');
   assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
   assert.equal(url.searchParams.get('state'), 'state-456');
+  assert.equal(url.searchParams.get('nonce'), 'nonce-789');
   assert.equal(url.searchParams.get('prompt'), 'none');
   assert.equal(url.searchParams.get('scope'), 'openid magicdatahub.usage.identity.read');
+});
+
+test('buildAuthorizeURL rejects missing or blank nonce', () => {
+  const caps = {
+    oauth_client_id: 'pub_datahub_1',
+    oauth_client_namespace: 'panel',
+    oauth_authorize_path: '/oauth/authorize',
+    oauth_scopes: ['openid'],
+  };
+  for (const nonce of [undefined, '', '   ']) {
+    assert.throws(
+      () =>
+        buildAuthorizeURL('https://t001.local.vpc', caps, {
+          redirectUri: 'https://t001.local.vpc/datahub/',
+          challenge: 'challenge-123',
+          state: 'state-456',
+          nonce,
+        }),
+      /nonce is required/i,
+    );
+  }
+});
+
+test('verifyIDTokenNonce validates matching nonce and rejects mismatch/missing/malformed tokens', () => {
+  assert.equal(verifyIDTokenNonce('', 'nonce-1'), true);
+  assert.equal(verifyIDTokenNonce(makeJWT({ nonce: 'nonce-1' }), 'nonce-1'), true);
+  assert.equal(verifyIDTokenNonce(makeJWT({ nonce: 'nonce-other' }), 'nonce-1'), false);
+  assert.equal(verifyIDTokenNonce(makeJWT({ sub: 'account:1' }), 'nonce-1'), false);
+  assert.equal(verifyIDTokenNonce(makeJWT({ nonce: 'nonce-1' }), ''), false);
+  assert.equal(verifyIDTokenNonce('not-a-jwt', 'nonce-1'), false);
+  assert.equal(verifyIDTokenNonce('a.!!!.c', 'nonce-1'), false);
+});
+
+test('SSO retry state enforces bounded TTL window and clears cleanly', () => {
+  withMockSessionStorage(() => {
+    assert.deepEqual(readSSORetryState(1000), { count: 0, ts: 0 });
+    assert.deepEqual(recordSSORetry(1000), { count: 1, ts: 1000 });
+    assert.deepEqual(readSSORetryState(5000), { count: 1, ts: 1000 });
+    assert.deepEqual(recordSSORetry(5000), { count: 2, ts: 1000 });
+    assert.deepEqual(readSSORetryState(17000), { count: 0, ts: 0 });
+    assert.deepEqual(recordSSORetry(17000), { count: 1, ts: 17000 });
+    clearSSORetryFlag();
+    assert.deepEqual(readSSORetryState(17000), { count: 0, ts: 0 });
+  });
 });
 
 test('buildTokenRequestBody includes explicit client_namespace and PKCE verifier', () => {
@@ -59,7 +137,8 @@ test('buildTokenRequestBody includes explicit client_namespace and PKCE verifier
   assert.equal(body.get('code_verifier'), 'verifier-xyz');
 });
 
-test('shell.js and mqtt.js omit cookies on fetch calls and avoid localStorage', () => {
+test('shell.js generates nonce and both shell.js/mqtt.js omit cookies on fetch calls without localStorage', () => {
+  assert.match(shellSource, /const nonce = randomBase64Url\(24\);/);
   assert.equal(shellSource.includes('localStorage'), false);
   assert.equal(mqttSource.includes('localStorage'), false);
   assert.equal(shellSource.includes("credentials: 'same-origin'"), false);
