@@ -4,9 +4,18 @@
 
 ## 1. 线上发行基线档案
 
-### 当前 `master` / `v0.3.4` 锁定基线（OIDC 必填 `nonce` + `id_token` 校验 + 有界静默 SSO 重试）
+### 当前 `master` / `v0.3.5` 锁定基线（原生应用响应式布局 + 短视口弹窗 + `scrollTop` 复位）
 
-- **Workspace 版本**：`0.3.4`（[Cargo.toml](../Cargo.toml#L6)）
+- **Workspace 版本**：`0.3.5`（[Cargo.toml](../Cargo.toml#L6)）
+- **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：
+  - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
+  - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
+  - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `698f42c1f47c32e3088dc5ec9463e20d8a306413`（`v0.1.1`）
+- **主要交付内容**：完善原生应用 `datahub-web` 静态页响应式布局（`min-width: 0`、`1120px`/`720px`/`480px` 渐进断点、`100dvh`、`dialog[open]` flex-column 布局、`scrollbar-gutter: stable` 及 `MutationObserver` 自动复位 `scrollTop`）；同步刷新 `magicDataHub-0.3.5-magicplatform-bundle.zip`。
+
+### 已发布的 `v0.3.4` 基线（OIDC 必填 `nonce` + `id_token` 校验 + 有界静默 SSO 重试）
+
+- **Workspace 版本**：`0.3.4`
 - **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：
   - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
   - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
