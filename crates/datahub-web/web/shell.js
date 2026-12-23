@@ -353,6 +353,15 @@ async function fetchAuthMe(token) {
   return { ok: true, status: res.status, data: await res.json() };
 }
 
+function resetDialogScroll(dialog) {
+  if (!dialog) return;
+  dialog.scrollTop = 0;
+  const body = dialog.querySelector('#dialog-body');
+  if (body) body.scrollTop = 0;
+  const panelBody = dialog.querySelector('.panel-body');
+  if (panelBody) panelBody.scrollTop = 0;
+}
+
 async function ensureAuthenticated(caps) {
   if (!caps.auth_required) {
     const res = await fetchAuthMe('');
@@ -396,6 +405,7 @@ async function ensureAuthenticated(caps) {
     $('#auth-error').hidden = true;
     $('#auth-token-input').value = '';
     dialog.showModal();
+    resetDialogScroll(dialog);
     const form = $('#auth-form');
     if (form._mdhAuthSubmit) {
       form.removeEventListener('submit', form._mdhAuthSubmit);
@@ -813,6 +823,16 @@ function configureBranding(caps, me) {
 }
 
 async function boot() {
+  if (typeof MutationObserver !== 'undefined') {
+    ['#dialog', '#auth-dialog'].forEach(selector => {
+      const dialogNode = $(selector);
+      if (!dialogNode) return;
+      const observer = new MutationObserver(() => {
+        if (dialogNode.open) resetDialogScroll(dialogNode);
+      });
+      observer.observe(dialogNode, { attributes: true, attributeFilter: ['open'] });
+    });
+  }
   const backLink = $('#back-to-portal-link');
   const syncEmbeddedChrome = currentCaps => {
     const embedded = isEmbeddedMode();

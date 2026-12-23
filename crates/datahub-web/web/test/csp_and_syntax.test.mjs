@@ -42,3 +42,16 @@ test('embedded datahub-web assets obey zero-inline CSP rules', () => {
   }
   assert.deepEqual(hits, []);
 });
+
+test('embedded datahub-web defines progressive breakpoints and resets dialog scrollTop', () => {
+  const css = fs.readFileSync(path.join(webDir, 'style.css'), 'utf8');
+  const shell = fs.readFileSync(path.join(webDir, 'shell.js'), 'utf8');
+  assert.match(css, /@media\(max-width:1120px\)/);
+  assert.match(css, /@media\(max-width:720px\)/);
+  assert.match(css, /@media\(max-width:480px\)/);
+  assert.match(css, /100dvh/);
+  assert.match(css, /dialog\[open\]/);
+  assert.match(css, /scrollbar-gutter:stable/);
+  assert.match(shell, /function resetDialogScroll\(dialog\)/);
+  assert.match(shell, /new MutationObserver/);
+});
