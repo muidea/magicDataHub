@@ -4,9 +4,18 @@
 
 ## 1. 线上发行基线档案
 
-### 当前 `master` / `v0.3.6` 锁定基线（CAS JWT `namespace_scope` 数组兼容 + SSO 401 循环熔断）
+### 当前 `master` / `v0.3.7` 锁定基线（MQTT 指标修复 + `--magic-*` 嵌入态融合 + 移除独立打开提示）
 
-- **Workspace 版本**：`0.3.6`（[Cargo.toml](../Cargo.toml#L6)）
+- **Workspace 版本**：`0.3.7`（[Cargo.toml](../Cargo.toml#L6)）
+- **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：
+  - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
+  - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
+  - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `698f42c1f47c32e3088dc5ec9463e20d8a306413`（`v0.1.1`）
+- **主要交付内容**：后端 `/stats` 与 `/namespaces/{ns}/mqtt/stats` 透出 `memory_budget_bytes`；前端修复 `mqtt.js` 的 `inflight` 空白、`0 B / NaN MiB`、后台 3s 轮询 `normalizeStats()` 遗漏并将总览精简为 8 格（含租户 `domain` 启停与协议徽标）；`datahub-web` 对齐 `--magic-*` Design Token、嵌入态隐藏冗余品牌/底栏/页脚/根面包屑前缀并将侧栏改造为 `216px` 圆角白卡、弱化嵌入态面包屑并移除 SSO 失败文案中的「新标签独立打开」提示；中文化 `orchestration.json` 描述并同步刷新 `magicDataHub-0.3.7-magicplatform-bundle.zip`。
+
+### 已发布的 `v0.3.6` 基线（CAS JWT `namespace_scope` 数组兼容 + SSO 401 循环熔断）
+
+- **Workspace 版本**：`0.3.6`
 - **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：
   - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
   - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
