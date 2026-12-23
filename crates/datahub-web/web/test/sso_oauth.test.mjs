@@ -9,6 +9,7 @@ import {
   buildCallbackCleanURL,
   buildTokenRequestBody,
   clearSSORetryFlag,
+  decideAuthMeUnauthorizedAction,
   readSSORetryState,
   recordSSORetry,
   verifyIDTokenNonce,
@@ -171,4 +172,27 @@ test('buildCallbackCleanURL strips OAuth params and restores embedded/namespace 
   assert.equal(standalone.searchParams.has('namespace'), false);
   assert.equal(standalone.searchParams.has('code'), false);
   assert.equal(standalone.searchParams.has('state'), false);
+});
+
+test('decideAuthMeUnauthorizedAction breaks callback 401 loops after one retry', () => {
+  assert.equal(decideAuthMeUnauthorizedAction({ fromCallback: true, retryCount: 0 }), 'silent-retry');
+  assert.equal(decideAuthMeUnauthorizedAction({ fromCallback: true, retryCount: 1 }), 'fail');
+  assert.equal(decideAuthMeUnauthorizedAction({ fromCallback: true, retryCount: 2 }), 'fail');
+
+  assert.equal(decideAuthMeUnauthorizedAction({ fromCallback: false, retryCount: 0 }), 'silent-retry');
+  assert.equal(decideAuthMeUnauthorizedAction({ fromCallback: false, retryCount: 1 }), 'host-reauth');
+  assert.equal(decideAuthMeUnauthorizedAction({ fromCallback: false, retryCount: 2 }), 'fail');
+});
+
+test('resolveBrowserSSOToken does not prematurely clear SSO retry flag before /auth/me succeeds', () => {
+  const fnMatch = shellSource.match(
+    /async function resolveBrowserSSOToken\(caps\)\s*\{([\s\S]*?)\n\}\n\nfunction authHeaders/,
+  );
+  assert.ok(fnMatch, 'resolveBrowserSSOToken function must exist');
+  assert.equal(fnMatch[1].includes('clearSSORetryFlag'), false);
+  const ensureMatch = shellSource.match(
+    /async function ensureAuthenticated\(caps\)\s*\{([\s\S]*?)\n\}\n\nfunction syncNavActive/,
+  );
+  assert.ok(ensureMatch, 'ensureAuthenticated function must exist');
+  assert.match(ensureMatch[1], /if \(res\.ok\) \{\s*clearSSORetryFlag\(\);/);
 });

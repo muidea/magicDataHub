@@ -12,7 +12,7 @@ use axum::{
 };
 use datahub_app::{
     Composition, Demand, Endpoint, Result,
-    cas_auth::{CasPrincipal, CasRuntimeAuth},
+    cas_auth::{CasAuthError, CasPrincipal, CasRuntimeAuth},
     invalid,
 };
 use datahub_config::{Mode, PlatformRuntime, namespace_scope_allows, read_secret_file};
@@ -814,14 +814,30 @@ async fn security_guard(
                     .await
                 {
                     Ok(p) => p,
-                    Err(_) => {
-                        return (
-                            StatusCode::UNAUTHORIZED,
-                            Json(
-                                json!({ "error": "CAS 令牌无效或已过期", "code": "UNAUTHORIZED" }),
-                            ),
-                        )
-                            .into_response();
+                    Err(err) => {
+                        tracing::warn!(
+                            error = %err,
+                            path = %path,
+                            "CAS bearer token verification failed"
+                        );
+                        return match err {
+                            CasAuthError::Unavailable(_) => (
+                                StatusCode::SERVICE_UNAVAILABLE,
+                                Json(json!({
+                                    "error": "CAS 认证校验服务暂不可用，请稍后重试",
+                                    "code": "UNAVAILABLE"
+                                })),
+                            )
+                                .into_response(),
+                            CasAuthError::InvalidToken(_) | CasAuthError::InvalidConfig(_) => (
+                                StatusCode::UNAUTHORIZED,
+                                Json(json!({
+                                    "error": "CAS 令牌无效或已过期",
+                                    "code": "UNAUTHORIZED"
+                                })),
+                            )
+                                .into_response(),
+                        };
                     }
                 };
                 if method != Method::GET

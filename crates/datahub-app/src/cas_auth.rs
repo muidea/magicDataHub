@@ -71,7 +71,7 @@ impl CasPrincipal {
     }
 
     pub fn is_human(&self) -> bool {
-        !self.is_service() && self.account_id > 0
+        !self.is_service() && (self.account_id > 0 || self.subject.starts_with("account:"))
     }
 
     pub fn has_scope(&self, expected: &str) -> bool {
@@ -193,7 +193,7 @@ struct RawClaims {
     #[serde(default)]
     active_namespace: String,
     #[serde(default)]
-    namespace_scope: String,
+    namespace_scope: Option<StringOrVec>,
     #[serde(default)]
     endpoint_id: i64,
     #[serde(default)]
@@ -374,6 +374,17 @@ impl CasJwksVerifier {
         if subject.is_empty() {
             return Err(CasAuthError::InvalidToken("JWT missing subject"));
         }
+        let account_id = if claims.account_id > 0 {
+            claims.account_id
+        } else if claims.endpoint_id == 0 {
+            subject
+                .strip_prefix("account:")
+                .and_then(|raw| raw.parse::<i64>().ok())
+                .filter(|&id| id > 0)
+                .unwrap_or(0)
+        } else {
+            0
+        };
         let scopes = normalize_scopes(claims.scope);
 
         Ok(CasPrincipal {
@@ -381,9 +392,9 @@ impl CasJwksVerifier {
             issuer,
             namespace,
             active_namespace,
-            namespace_scope: claims.namespace_scope.trim().to_owned(),
+            namespace_scope: normalize_namespace_scope(claims.namespace_scope),
             endpoint_id: claims.endpoint_id,
-            account_id: claims.account_id,
+            account_id,
             client_id: claims.client_id.trim().to_owned(),
             scopes,
             audiences,
@@ -478,6 +489,27 @@ fn normalize_scopes(raw: Option<StringOrVec>) -> Vec<String> {
         }
     }
     out
+}
+
+fn normalize_namespace_scope(raw: Option<StringOrVec>) -> String {
+    let Some(value) = raw else {
+        return String::new();
+    };
+    let mut out = Vec::new();
+    for item in value.into_vec() {
+        for part in item.split(',') {
+            let trimmed = part.trim();
+            if trimmed == "*" {
+                return "*".to_owned();
+            }
+            if !trimmed.is_empty() {
+                out.push(trimmed.to_owned());
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out.join(",")
 }
 
 fn issuer_allowed(
@@ -1260,5 +1292,127 @@ mod tests {
             assert!(WorkloadCredential::load_from_path(&link).is_err());
         }
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn verifies_real_cas_access_token_with_array_namespace_scope_and_omitted_account_id() {
+        let (pair, jwks) = load_test_rsa_key();
+        let verifier = CasJwksVerifier::from_static_jwks(
+            jwks.as_bytes(),
+            "https://panel.local.vpc",
+            "panel",
+            vec!["api://magicdatahub".into()],
+        )
+        .unwrap();
+        let now = 1_750_000_000i64;
+
+        // Exact magiccas pkg/common/oauth.go AccessTokenClaims wire JSON shape.
+        let real_cas_token = sign_jwt(
+            &pair,
+            "k1",
+            &serde_json::json!({
+                "authority_revision": 4,
+                "iss": "https://panel.local.vpc",
+                "sub": "account:1047225054437632",
+                "aud": ["api://magicdatahub"],
+                "exp": now + 300,
+                "iat": now - 5,
+                "jti": "tok-real-cas-1",
+                "client_id": "client-preparation-5c933f",
+                "client_namespace": "panel",
+                "azp": "client-preparation-5c933f",
+                "scope": "openid magicdatahub.usage.identity.read magicdatahub.management.admin.read",
+                "permission_ids": ["perm:1"],
+                "namespace": "panel",
+                "active_namespace": "panel",
+                "namespace_scope": ["panel"],
+                "authorization_grants": [{
+                    "owner": "/applications/b1a7b37eead14f10c5e92ea8f71b089d",
+                    "scopes": ["magicdatahub.management.admin.read"]
+                }]
+            }),
+        );
+        let principal = verifier
+            .verify_token_at(&real_cas_token, None, now)
+            .await
+            .unwrap();
+        assert!(principal.is_human());
+        assert!(!principal.is_service());
+        assert_eq!(principal.account_id, 1_047_225_054_437_632);
+        assert_eq!(principal.namespace_scope, "panel");
+        assert!(principal.allows_namespace("panel"));
+        assert!(!principal.allows_namespace("t001"));
+
+        // Unsorted/duplicate array normalizes strictly ascending and deduplicated.
+        let multi_ns_token = sign_jwt(
+            &pair,
+            "k1",
+            &serde_json::json!({
+                "iss": "https://panel.local.vpc",
+                "sub": "account:77",
+                "aud": ["api://magicdatahub"],
+                "exp": now + 300,
+                "iat": now - 5,
+                "namespace": "panel",
+                "active_namespace": "panel",
+                "namespace_scope": ["t002", "t001", "t001"],
+                "scope": "magicdatahub.usage.identity.read"
+            }),
+        );
+        let multi_principal = verifier
+            .verify_token_at(&multi_ns_token, None, now)
+            .await
+            .unwrap();
+        assert_eq!(multi_principal.namespace_scope, "t001,t002");
+        assert!(multi_principal.allows_namespace("t001"));
+        assert!(multi_principal.allows_namespace("t002"));
+        assert!(!multi_principal.allows_namespace("t003"));
+
+        // Wildcard array normalizes to "*".
+        let wildcard_token = sign_jwt(
+            &pair,
+            "k1",
+            &serde_json::json!({
+                "iss": "https://panel.local.vpc",
+                "sub": "account:88",
+                "aud": ["api://magicdatahub"],
+                "exp": now + 300,
+                "iat": now - 5,
+                "namespace": "panel",
+                "active_namespace": "panel",
+                "namespace_scope": ["*"],
+                "scope": "magicdatahub.usage.identity.read"
+            }),
+        );
+        let wildcard_principal = verifier
+            .verify_token_at(&wildcard_token, None, now)
+            .await
+            .unwrap();
+        assert_eq!(wildcard_principal.namespace_scope, "*");
+        assert!(wildcard_principal.allows_namespace("t999"));
+
+        // Omitted / null namespace_scope normalizes to "" and still allows own/active namespace.
+        for ns_scope in [serde_json::Value::Null, serde_json::json!([])] {
+            let mut claims = serde_json::json!({
+                "iss": "https://panel.local.vpc",
+                "sub": "account:99",
+                "aud": ["api://magicdatahub"],
+                "exp": now + 300,
+                "iat": now - 5,
+                "namespace": "panel",
+                "active_namespace": "panel",
+                "scope": "magicdatahub.usage.identity.read"
+            });
+            if !ns_scope.is_null() {
+                claims["namespace_scope"] = ns_scope;
+            }
+            let p = verifier
+                .verify_token_at(&sign_jwt(&pair, "k1", &claims), None, now)
+                .await
+                .unwrap();
+            assert_eq!(p.namespace_scope, "");
+            assert!(p.allows_namespace("panel"));
+            assert!(!p.allows_namespace("t001"));
+        }
     }
 }

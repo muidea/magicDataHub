@@ -120,6 +120,33 @@ impl TestRsaSigner {
         }))
     }
 
+    fn human_token_real_cas_format(&self, ns: &str, scopes: &[&str]) -> String {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        self.sign(&json!({
+            "authority_revision": 4,
+            "iss": format!("https://{ns}.local.vpc"),
+            "sub": "account:1047225054437632",
+            "aud": ["api://magicdatahub"],
+            "exp": now + 600,
+            "iat": now - 5,
+            "jti": "tok-real-cas-integrated",
+            "client_id": "pub_datahub_test_1",
+            "client_namespace": "panel",
+            "azp": "pub_datahub_test_1",
+            "namespace": ns,
+            "active_namespace": ns,
+            "namespace_scope": [ns],
+            "authorization_grants": [{
+                "owner": "/applications/b1a7b37eead14f10c5e92ea8f71b089d",
+                "scopes": scopes
+            }],
+            "scope": scopes.join(" ")
+        }))
+    }
+
     fn gateway_service_token(&self, default_ns: &str, scope: &str, aud: &str) -> String {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -685,6 +712,33 @@ async fn integrated_datahub_subpath_cas_jwt_sql_templates_and_b2_mqtt() -> Resul
     assert_eq!(me["activeNamespace"], "t001");
     assert_eq!(me["capabilities"]["sourcesWrite"], true);
     assert_eq!(me["capabilities"]["adminRead"], false);
+
+    // Real magiccas wire format: namespace_scope as JSON array and omitted account_id.
+    let cas_admin_token = signer.human_token_real_cas_format(
+        "panel",
+        &[
+            "openid",
+            "magicdatahub.usage.identity.read",
+            "magicdatahub.management.admin.read",
+            "magicdatahub.management.admin.write",
+        ],
+    );
+    let (st, cas_me_body, _) = http_call(
+        web_addr,
+        "GET",
+        "/datahub/api/v1/auth/me",
+        Some(&cas_admin_token),
+        None,
+    )
+    .await;
+    assert_eq!(st, 200, "real CAS format auth/me failed: {cas_me_body}");
+    let cas_me: serde_json::Value = serde_json::from_str(&cas_me_body)?;
+    assert_eq!(cas_me["subject"], "account:1047225054437632");
+    assert_eq!(cas_me["namespace"], "panel");
+    assert_eq!(cas_me["activeNamespace"], "panel");
+    assert_eq!(cas_me["isPlatformAdmin"], true);
+    assert_eq!(cas_me["capabilities"]["adminRead"], true);
+    assert_eq!(cas_me["capabilities"]["adminWrite"], true);
 
     // Cross-namespace rejected for tenant operator
     let (st, _, _) = http_call(

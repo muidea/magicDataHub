@@ -163,6 +163,15 @@ export function recordSSORetry(now = Date.now()) {
 export function clearSSORetryFlag() {
   writeSessionKey(SSO_RETRY_FLAG_KEY, '');
 }
+export function decideAuthMeUnauthorizedAction({ fromCallback = false, retryCount = 0 } = {}) {
+  const count = Number.isFinite(Number(retryCount)) ? Math.max(0, Math.floor(Number(retryCount))) : 0;
+  if (fromCallback) {
+    return count < 1 ? 'silent-retry' : 'fail';
+  }
+  if (count < 1) return 'silent-retry';
+  if (count === 1) return 'host-reauth';
+  return 'fail';
+}
 function randomBase64Url(length = 32) {
   const buf = new Uint8Array(length);
   crypto.getRandomValues(buf);
@@ -293,13 +302,12 @@ async function resolveBrowserSSOToken(caps) {
     if (tokenPayload.id_token && !verifyIDTokenNonce(tokenPayload.id_token, tx.nonce)) {
       return { token: '', error: '身份令牌校验失败，请刷新页面重试。' };
     }
-    clearSSORetryFlag();
     saveToken(tokenPayload.access_token);
-    return { token: tokenPayload.access_token };
+    return { token: tokenPayload.access_token, fromCallback: true };
   }
 
   const existing = getToken();
-  if (existing) return { token: existing };
+  if (existing) return { token: existing, fromCallback: false };
 
   await startOAuthAuthorize(caps, { prompt: 'none' });
   return { token: '', pending: true };
@@ -379,13 +387,25 @@ async function ensureAuthenticated(caps) {
     }
     if (res.status === 401) {
       saveToken('');
-      if (readSSORetryState().count >= 1) {
+      const action = decideAuthMeUnauthorizedAction({
+        fromCallback: Boolean(sso.fromCallback),
+        retryCount: readSSORetryState().count,
+      });
+      if (action === 'silent-retry') {
+        recordSSORetry();
+        await startOAuthAuthorize(caps, { prompt: 'none' });
+        return { ok: false, pending: true };
+      }
+      if (action === 'host-reauth') {
+        recordSSORetry();
         notifyAuthRequired(caps, window.location.pathname);
         return { ok: false, pending: true };
       }
-      recordSSORetry();
-      await startOAuthAuthorize(caps, { prompt: 'none' });
-      return { ok: false, pending: true };
+      return {
+        ok: false,
+        status: 401,
+        error: res.error || '统一认证令牌校验未通过，请刷新页面或联系平台管理员核对应用认证配置。',
+      };
     }
     return { ok: false, status: res.status, error: res.error };
   }
