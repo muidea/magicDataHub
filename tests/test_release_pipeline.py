@@ -1212,6 +1212,64 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
             BUILD_IMAGES.strip_binary(src_bin, dst_bin, sym_dir)
             self.assertTrue(dst_bin.is_file())
 
+    def test_extension_release_template_debug_symbols_tar_has_no_duplicates(self):
+        tpl_path = ROOT / 'docker/templates/duckdb-extension-release.yml'
+        doc = self._load_yaml(tpl_path)
+        self.assertIsInstance(doc, dict)
+        steps = doc['jobs']['build-and-release']['steps']
+        pkg_step = next(s for s in steps if s.get('id') == 'pkg')
+        run_block = pkg_step['run']
+        marker = "python3 - <<'PY'\n"
+        self.assertIn(marker, run_block)
+        py_script = textwrap.dedent(run_block.split(marker, 1)[1].rsplit('\nPY', 1)[0])
+        self.assertIn('recursive=False', py_script)
+
+        start = py_script.index('def normalize_tarinfo(')
+        end = py_script.index('\nraw_asset = ', start)
+        snippet = py_script[start:end]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            dist_dir = tmp_dir / 'dist'
+            dbg_dir = dist_dir / 'debug-symbols'
+            dbg_file = dbg_dir / '.build-id/ab/cdef0123.debug'
+            dbg_file.parent.mkdir(parents=True, exist_ok=True)
+            dbg_bytes = b'debug-dwarf-payload'
+            dbg_file.write_bytes(dbg_bytes)
+            manifest_bytes = b'ext.duckdb_extension abcdef0123 .build-id/ab/cdef0123.debug\n'
+            (dbg_dir / 'symbols.manifest').write_bytes(manifest_bytes)
+
+            ns = {
+                'dist_dir': dist_dir,
+                'dbg_dir': dbg_dir,
+                'ext_name': 'sample_ext',
+                'gzip': gzip,
+                'tarfile': tarfile,
+            }
+            exec(compile(snippet, str(tpl_path), 'exec'), ns)
+            dbg_asset = ns['dbg_asset']
+            self.assertTrue(dbg_asset.is_file())
+
+            with tarfile.open(dbg_asset, 'r:gz') as tf:
+                members = tf.getmembers()
+                names = [m.name for m in members]
+                self.assertEqual(len(names), len(set(names)), f'duplicate tar members: {names}')
+                self.assertEqual(names, ['.build-id/ab/cdef0123.debug', 'symbols.manifest'])
+                for member in members:
+                    self.assertEqual(member.mtime, 0, member.name)
+                    self.assertEqual(member.uid, 0, member.name)
+                    self.assertEqual(member.gid, 0, member.name)
+                self.assertEqual(tf.extractfile('.build-id/ab/cdef0123.debug').read(), dbg_bytes)
+                self.assertEqual(tf.extractfile('symbols.manifest').read(), manifest_bytes)
+
+            tar_bin = shutil.which('tar')
+            if tar_bin:
+                extract_dir = tmp_dir / 'extracted'
+                extract_dir.mkdir()
+                subprocess.run([tar_bin, '-xkz', '-f', str(dbg_asset), '-C', str(extract_dir)], check=True)
+                self.assertEqual((extract_dir / '.build-id/ab/cdef0123.debug').read_bytes(), dbg_bytes)
+                self.assertEqual((extract_dir / 'symbols.manifest').read_bytes(), manifest_bytes)
+
 
 if __name__ == '__main__':
     unittest.main()

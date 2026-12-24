@@ -36,6 +36,9 @@ impl Plan {
         let text = read_document(&path, MAX_CONFIG_BYTES)?;
         let mut config: FedEngineConfig =
             toml::from_str(&text).map_err(|_| invalid("invalid FedEngine TOML"))?;
+        config
+            .apply_write_enabled_env()
+            .map_err(|_| invalid("invalid FEDENGINE_WRITE_ENABLED/FQE_WRITE_ENABLED value"))?;
         if config.application.name != host.application.name {
             return Err(invalid("FedEngine and host application names must match"));
         }
@@ -260,5 +263,191 @@ impl Plan {
             Ok(endpoints)
         });
         Ok(registered)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use datahub_config::{Application, FedEngineReference, PlatformConfig, Runtime, WebConfig};
+    use std::{
+        process::Command,
+        sync::atomic::{AtomicU64, Ordering},
+    };
+
+    struct TempDir(PathBuf);
+    impl TempDir {
+        fn new(label: &str) -> Self {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let dir = std::env::temp_dir().join(format!(
+                "mdh-fedengine-test-{label}-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn load_plan_for_toml(toml_prefix: &str) -> Result<Plan> {
+        let tmp = TempDir::new("write-env");
+        let cfg_path = tmp.0.join("fedengine.toml");
+        let body = format!(
+            "{toml_prefix}\
+[application]
+name = \"magicdatahub-fedengine\"
+[pgwire]
+listen = \"127.0.0.1:15432\"
+max_connections = 32
+startup_timeout_ms = 10000
+query_timeout_ms = 60000
+output_timeout_ms = 10000
+tls_required = false
+max_statements = 128
+max_portals = 64
+allow_cross_database = false
+[duckdb]
+database_path = \"fedengine.duckdb\"
+max_workers = 2
+threads = 1
+memory_limit = \"1GB\"
+temp_directory = \"tmp\"
+result_channel_batches = 8
+batch_rows = 512
+acquire_timeout_ms = 5000
+install_extensions = false
+pool_max_connections = 16
+pool_wait_timeout_ms = 30000
+[management]
+mysql_identity_policy = \"preserve\"
+enabled = true
+listen = \"127.0.0.1:15433\"
+credentials_directory = \"secrets\"
+queue_capacity = 16
+max_concurrent_operations = 2
+metadata_memory_budget_mb = 512
+metadata_operation_memory_mb = 256
+drain_timeout_ms = 30000
+request_timeout_ms = 10000
+[ddl]
+enabled = true
+allow_drop_schema = false
+source_lock_timeout_ms = 30000
+[shutdown]
+grace_period_secs = 30
+[[users]]
+name = \"fedengine\"
+password_secret_ref = \"FEDENGINE_PASSWORD\"
+[[virtual_databases]]
+name = \"fedengine\"
+owner = \"fedengine\"
+"
+        );
+        std::fs::write(&cfg_path, body).unwrap();
+        let host = Config {
+            application: Application {
+                name: "magicdatahub-fedengine".into(),
+            },
+            mode: Mode::Standalone,
+            platform: PlatformConfig::default(),
+            runtime: Runtime::default(),
+            mqtt: None,
+            fedengine: Some(FedEngineReference {
+                config_file: cfg_path,
+                pgwire: true,
+                management_api: true,
+                allow_public_ingress: false,
+            }),
+            web: WebConfig::default(),
+        };
+        Plan::load_with_platform(&host, None)
+    }
+
+    #[test]
+    fn write_enabled_env_child_probe() {
+        let Some(case) = std::env::var_os("MDH_WRITE_ENV_PROBE") else {
+            return;
+        };
+        match case.to_string_lossy().as_ref() {
+            "default_false" => {
+                let plan = load_plan_for_toml("").expect("default config should load");
+                assert!(!plan.config().write_enabled);
+            }
+            "fedengine_true" | "fedengine_one" | "fqe_yes" => {
+                let plan = load_plan_for_toml("").expect("valid truthy env should load");
+                assert!(plan.config().write_enabled);
+            }
+            "precedence_false_over_fqe_true" => {
+                let plan = load_plan_for_toml("").expect("precedence env should load");
+                assert!(!plan.config().write_enabled);
+            }
+            "env_overrides_toml_true" => {
+                let plan =
+                    load_plan_for_toml("write_enabled = true\n").expect("env override should load");
+                assert!(!plan.config().write_enabled);
+            }
+            "invalid_fedengine" | "invalid_fqe" => {
+                let err = load_plan_for_toml("")
+                    .err()
+                    .expect("invalid env value must be rejected");
+                assert!(
+                    err.to_string()
+                        .contains("invalid FEDENGINE_WRITE_ENABLED/FQE_WRITE_ENABLED value"),
+                    "unexpected error: {err}"
+                );
+            }
+            other => panic!("unknown probe case: {other}"),
+        }
+    }
+
+    #[test]
+    fn load_with_platform_applies_write_enabled_env_override() {
+        let exe = std::env::current_exe().unwrap();
+        let cases: &[(&str, &[(&str, &str)])] = &[
+            ("default_false", &[]),
+            ("fedengine_true", &[("FEDENGINE_WRITE_ENABLED", "true")]),
+            ("fedengine_one", &[("FEDENGINE_WRITE_ENABLED", "1")]),
+            ("fqe_yes", &[("FQE_WRITE_ENABLED", "yes")]),
+            (
+                "precedence_false_over_fqe_true",
+                &[
+                    ("FEDENGINE_WRITE_ENABLED", "false"),
+                    ("FQE_WRITE_ENABLED", "true"),
+                ],
+            ),
+            (
+                "env_overrides_toml_true",
+                &[("FEDENGINE_WRITE_ENABLED", "false")],
+            ),
+            ("invalid_fedengine", &[("FEDENGINE_WRITE_ENABLED", "maybe")]),
+            ("invalid_fqe", &[("FQE_WRITE_ENABLED", "not-a-bool")]),
+        ];
+        for (name, envs) in cases {
+            let mut cmd = Command::new(&exe);
+            cmd.args([
+                "--exact",
+                "tests::write_enabled_env_child_probe",
+                "--nocapture",
+            ])
+            .env_remove("FEDENGINE_WRITE_ENABLED")
+            .env_remove("FQE_WRITE_ENABLED")
+            .env("MDH_WRITE_ENV_PROBE", name);
+            for (k, v) in *envs {
+                cmd.env(k, v);
+            }
+            let out = cmd.output().unwrap();
+            assert!(
+                out.status.success(),
+                "probe case {name} failed (status={:?}):\nstdout={}\nstderr={}",
+                out.status,
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
     }
 }

@@ -24,7 +24,9 @@ services:
     ports:
       - "${MDH_BIND_HOST:-127.0.0.1}:${MDH_FEDENGINE_PG_PORT:-15432}:5432"
       - "${MDH_BIND_HOST:-127.0.0.1}:${MDH_FEDENGINE_HTTP_PORT:-15433}:8080"
-    environment: [FEDENGINE_PASSWORD]
+    environment:
+      - FEDENGINE_PASSWORD
+      - FEDENGINE_WRITE_ENABLED=${FEDENGINE_WRITE_ENABLED:-false}
     volumes:
       - fedengine-state:/opt/magicdatahub/var
       - fedengine-plugins:/opt/magicdatahub/plugins:ro
@@ -35,7 +37,9 @@ services:
       - "${MDH_BIND_HOST:-127.0.0.1}:${MDH_DATAHUB_MQTT_PORT:-2883}:1883"
       - "${MDH_BIND_HOST:-127.0.0.1}:${MDH_DATAHUB_PG_PORT:-25432}:5432"
       - "${MDH_BIND_HOST:-127.0.0.1}:${MDH_DATAHUB_HTTP_PORT:-25433}:8080"
-    environment: [FEDENGINE_PASSWORD]
+    environment:
+      - FEDENGINE_PASSWORD
+      - FEDENGINE_WRITE_ENABLED=${FEDENGINE_WRITE_ENABLED:-false}
     volumes:
       - datahub-state:/opt/magicdatahub/var
       - datahub-plugins:/opt/magicdatahub/plugins:ro

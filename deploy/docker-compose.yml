@@ -51,6 +51,7 @@ services:
       - "${MDH_BIND_HOST:-0.0.0.0}:${MDH_MQTT_PORT:-1883}:1883"
     environment:
       - FEDENGINE_PASSWORD=${FEDENGINE_PASSWORD:?set FEDENGINE_PASSWORD}
+      - FEDENGINE_WRITE_ENABLED=${FEDENGINE_WRITE_ENABLED:-false}
     user: "65532:65532"
     read_only: true
     cap_drop: [ALL]

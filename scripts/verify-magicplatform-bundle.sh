@@ -221,6 +221,12 @@ for hp in ("pgwire-host-port", "mqtt-host-port"):
     decl = params.get(hp) or {}
     if decl.get("type") != "string" or decl.get("required") is not False or decl.get("default") != "":
         fail(f"parameter {hp} must be optional empty-default string")
+write_decl = params.get("fedengine-write-enabled") or {}
+if write_decl.get("type") != "boolean" or write_decl.get("required") is not False or write_decl.get("default") != "false":
+    fail(f"parameter 'fedengine-write-enabled' must be optional boolean defaulting to 'false', got {write_decl!r}")
+comp_env = comp.get("environment") or {}
+if comp_env.get("FEDENGINE_WRITE_ENABLED") != {"parameterRef": "fedengine-write-enabled"}:
+    fail(f"component environment FEDENGINE_WRITE_ENABLED must reference 'fedengine-write-enabled', got {comp_env.get('FEDENGINE_WRITE_ENABLED')!r}")
 for pkey, expected_source in (
     ("default-namespace", "platformContext.defaultNamespace"),
     ("oauth-issuer", "platformContext.oauthIssuer"),
@@ -249,10 +255,14 @@ install_meta = nr.get("install") or {}
 constraint_rules = {c.get("rule") for c in (install_meta.get("constraints") or []) if isinstance(c, dict)}
 if not {"allOrNone", "tlsKeyPairMatch", "uniqueValues"}.issubset(constraint_rules):
     fail(f"native-runtime.json install.constraints missing required rules: {sorted(constraint_rules)}")
+section_fields = set()
 for sec in install_meta.get("sections") or []:
     for field in sec.get("fields") or []:
         if field not in params:
             fail(f"install.sections references unknown parameter {field!r}")
+        section_fields.add(field)
+if "fedengine-write-enabled" not in section_fields:
+    fail("install.sections must include 'fedengine-write-enabled'")
 ing_targets = nr.get("ingressTargets") or []
 if ing_targets != [
     {"listenerKey": "http", "componentRef": "datahub", "portRef": "http"},

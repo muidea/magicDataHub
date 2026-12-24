@@ -8,6 +8,7 @@ This directory defines the portable `magic.deployment-package/v1` `.zip` assets 
 - Bidirectional CAS workload identity (`service-magicgateway` contract `magic.gateway/v1`, operation `mqtt-auth.execute`)
 - Optional host TCP exposure via `pgwire-host-port` and `mqtt-host-port` (empty = internal-only)
 - Optional paired PGWire TLS secrets (`secret-pgwire-tls-cert`, `secret-pgwire-tls-key`, grouped as `pgwire-tls` with `pem-cert`/`pem-key` format validation and write-only encrypted staging)
+- Optional `fedengine-write-enabled` boolean parameter (defaults to `false` / read-only, bound to `FEDENGINE_WRITE_ENABLED`)
 - Declarative install DSL (platform-injected `valueFrom` for `default-namespace`, `oauth-issuer`, and `cas-service-endpoint`, `install.sections`, and `allOrNone` / `tlsKeyPairMatch` / `uniqueValues` constraints)
 
 ## Package & Verify

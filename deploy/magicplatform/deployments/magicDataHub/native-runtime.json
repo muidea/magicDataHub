@@ -57,6 +57,13 @@
       "default": "",
       "pattern": "^(|[1-9][0-9]{3,4})$",
       "description": "Optional host TCP port exposing MQTT broker (1024..65535). Leave empty for internal-only access."
+    },
+    "fedengine-write-enabled": {
+      "type": "boolean",
+      "label": "允许联邦引擎写入（DML/DDL）",
+      "required": false,
+      "default": "false",
+      "description": "默认关闭（只读模式，仅允许 SELECT 查询）。仅在明确需要通过联邦引擎执行受控 DML/DDL 时开启。"
     }
   },
   "install": {
@@ -77,6 +84,13 @@
         "fields": [
           "mqtt-host-port",
           "pgwire-host-port"
+        ]
+      },
+      {
+        "id": "fedengine",
+        "title": "联邦引擎写入策略",
+        "fields": [
+          "fedengine-write-enabled"
         ]
       }
     ],
@@ -180,6 +194,9 @@
         },
         "MQTT_HOST_PORT": {
           "parameterRef": "mqtt-host-port"
+        },
+        "FEDENGINE_WRITE_ENABLED": {
+          "parameterRef": "fedengine-write-enabled"
         },
         "MAGICGATEWAY_ENDPOINT": {
           "dependencyOutputRef": {

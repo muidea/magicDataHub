@@ -306,10 +306,26 @@ jobs:
               print(f'::error::{exc}')
               raise
 
+          def normalize_tarinfo(ti: tarfile.TarInfo) -> tarfile.TarInfo:
+              ti.uid = 0
+              ti.gid = 0
+              ti.uname = ''
+              ti.gname = ''
+              ti.mtime = 0
+              return ti
+
           dbg_asset = dist_dir / f'{ext_name}-v2.0.0-linux_amd64-debug-symbols.tar.gz'
-          with tarfile.open(dbg_asset, 'w:gz') as tf:
-              for p in sorted(dbg_dir.rglob('*')):
-                  tf.add(p, arcname=p.relative_to(dbg_dir).as_posix())
+          with dbg_asset.open('wb') as raw_out:
+              with gzip.GzipFile(filename=dbg_asset.name, mode='wb', fileobj=raw_out, compresslevel=9, mtime=0) as gz:
+                  with tarfile.open(fileobj=gz, mode='w') as tf:
+                      for p in sorted(dbg_dir.rglob('*')):
+                          if p.is_file():
+                              tf.add(
+                                  p,
+                                  arcname=p.relative_to(dbg_dir).as_posix(),
+                                  recursive=False,
+                                  filter=normalize_tarinfo,
+                              )
 
           raw_asset = dist_dir / f'{ext_name}-v2.0.0-linux_amd64.duckdb_extension'
           gz_asset = dist_dir / f'{ext_name}-v2.0.0-linux_amd64.duckdb_extension.gz'
