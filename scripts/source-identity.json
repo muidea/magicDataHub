@@ -1,5 +1,5 @@
 {
-  "lock_sha256": "1641e757b3c4ef87a9e428e071ff2bfd071b94bfaac55035bf62870b16ccfe67",
+  "lock_sha256": "5604b74ee8bcd41a1fe8b0d0d77f7cfe8c5e490062618850f10a7720852edbf4",
   "packages": {
     "modorch": {
       "version": "0.0.4",

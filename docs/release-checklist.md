@@ -4,9 +4,19 @@
 
 ## 1. 线上发行基线档案
 
-### 当前 `master` / `v0.3.7` 锁定基线（MQTT 指标修复 + `--magic-*` 嵌入态融合 + 移除独立打开提示）
+### 当前 `master` / `v0.3.8` 锁定基线（平台 `oauth-issuer` 只读注入 + FQE 9.00.00.00 与 DuckDB v2.0.0 扩展刷新 + ELF 裁剪）
 
-- **Workspace 版本**：`0.3.7`（[Cargo.toml](../Cargo.toml#L6)）
+- **Workspace 版本**：`0.3.8`（[Cargo.toml](../Cargo.toml#L6)）
+- **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：
+  - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
+  - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
+  - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `3a596430141749466dabcecdb5f9c67ae85f3f3b`（`v0.1.1`）
+- **已锁定的 6 个定制 DuckDB v2.0.0 扩展**（见 [sources.json](../scripts/acceptance/sources.json)）：`postgres`（`v2.0.0-3874027e8e`）、`mysql`（`v2.0.0-43f45ad861`）、`oracle`（`v2.0.0-cd1a05e4c3`）、`sqlserver`（`v2.0.0-feb9178ec9`）、`odbc_catalog`（`v2.0.0-2547345647`）、`pg_adapter`（`v2.0.0-bf79ed209e`）。
+- **主要交付内容**：`native-runtime.json` 中 `oauth-issuer` 由 `defaultFrom` 收口为平台权威只读注入 `valueFrom: "platformContext.oauthIssuer"` 并通过 `verify-magicplatform-bundle.sh` 锁死断言；吸收 FQE 9.00.00.00 更新（`modorch-fedengine` 升级至 `3a596430`）、全量刷新 6 个定制 DuckDB v2.0.0 扩展、新增 `scripts/strip-elf-artifacts.py` 与 vendor driver 裁剪优化镜像体积；同步刷新 `magicDataHub-0.3.8-magicplatform-bundle.zip`。
+
+### 已发布的 `v0.3.7` 基线（MQTT 指标修复 + `--magic-*` 嵌入态融合 + 移除独立打开提示）
+
+- **Workspace 版本**：`0.3.7`
 - **固定上游 Git revision**（见 [Cargo.toml](../Cargo.toml#L13-L16)）：
   - `modorch`：`https://github.com/muidea/modorch-rs` @ `972f10c47086325d27373c54c808192ca61a5e45`（`v0.0.4`）
   - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
