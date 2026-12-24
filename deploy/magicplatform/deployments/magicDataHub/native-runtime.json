@@ -21,7 +21,7 @@
       "label": "OAuth 签发地址",
       "required": true,
       "default": "https://panel.local.vpc",
-      "defaultFrom": "platformContext.oauthIssuer",
+      "valueFrom": "platformContext.oauthIssuer",
       "pattern": "^https://[^\\s/]+$",
       "description": "Default namespace CAS public OAuth issuer origin (e.g. https://panel.local.vpc)."
     },

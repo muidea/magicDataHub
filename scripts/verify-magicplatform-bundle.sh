@@ -221,6 +221,14 @@ for hp in ("pgwire-host-port", "mqtt-host-port"):
     decl = params.get(hp) or {}
     if decl.get("type") != "string" or decl.get("required") is not False or decl.get("default") != "":
         fail(f"parameter {hp} must be optional empty-default string")
+for pkey, expected_source in (
+    ("default-namespace", "platformContext.defaultNamespace"),
+    ("oauth-issuer", "platformContext.oauthIssuer"),
+    ("cas-service-endpoint", "platformContext.casServiceEndpoint"),
+):
+    decl = params.get(pkey) or {}
+    if decl.get("valueFrom") != expected_source or "defaultFrom" in decl:
+        fail(f"parameter {pkey!r} must declare valueFrom={expected_source!r} without defaultFrom, got {decl!r}")
 deps = nr.get("dependencies") or {}
 gw = deps.get("service-magicgateway") or {}
 if gw.get("contract") != "magic.gateway/v1" or gw.get("operations") != ["mqtt-auth.execute"] or gw.get("required") is not True:
