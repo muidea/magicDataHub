@@ -241,6 +241,10 @@ def main():
                                 with federation.Client(listeners['pgwire']) as pg:
                                     assert pg.query("SELECT octet_length('中文'::varchar)") == [['6']]
                                     assert pg.query("SELECT round(-2.5::numeric(10,1))") == [['-3']]
+                                    assert pg.query("SELECT to_date('2026-12-24', 'YYYY-MM-DD')::text") == [['2026-12-24']]
+                                    pg.query("SET TIME ZONE 'UTC'")
+                                    ts_rows = pg.query("SELECT to_timestamp('2026-12-24 08:30:00', 'YYYY-MM-DD HH24:MI:SS')::timestamptz::text")
+                                    assert len(ts_rows) == 1 and len(ts_rows[0]) == 1 and ts_rows[0][0].startswith('2026-12-24 08:30:00'), ts_rows
                                     div_rows = pg.query("SELECT 1::decimal(10,2)/3::decimal(10,2)")
                                     assert len(div_rows) == 1 and len(div_rows[0]) == 1 and div_rows[0][0].startswith('0.3333333333'), div_rows
                                 receipt = federation.management(listeners['management'])

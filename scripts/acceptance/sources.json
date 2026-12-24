@@ -7,51 +7,51 @@
       "repo": "muidea/duckdb-postgres",
       "branch": "2.0.0",
       "path": "v2.0.0/linux_amd64/postgres_scanner.duckdb_extension",
-      "sha256": "4f26bc7a4ce145586cdb70c42feba93c596cfe9a63049e5028cc2e597cc1d3c8",
-      "version": "v2.0.0-8d56f6824f",
+      "sha256": "913dd93d34ee87021ebb5bb9dc69fb83ff40a0fee3a50af6122e1a3fee6cd977",
+      "version": "v2.0.0-3874027e8e",
       "remote_version": "17.7",
-      "release_url": "https://github.com/muidea/duckdb-postgres/releases/download/v2.0.0-8d56f6824f/postgres_scanner-v2.0.0-linux_amd64.duckdb_extension.gz"
+      "release_url": "https://github.com/muidea/duckdb-postgres/releases/download/v2.0.0-3874027e8e/postgres_scanner-v2.0.0-linux_amd64.duckdb_extension.gz"
     },
     "mysql": {
       "repo": "muidea/duckdb-mysql",
       "branch": "2.0.0",
       "path": "v2.0.0/linux_amd64/mysql_scanner.duckdb_extension",
-      "sha256": "a24528df64f686c96baebf71f9961e13c795d7d348fbf23f8d47fdca1b7b78dd",
-      "version": "v2.0.0-02c73de56f",
+      "sha256": "81e70856f307e0a0e1c0828cb6e58469b33d1529c1c0ba70251a0241704a7211",
+      "version": "v2.0.0-43f45ad861",
       "remote_version": "5.7.44",
-      "release_url": "https://github.com/muidea/duckdb-mysql/releases/download/v2.0.0-02c73de56f/mysql_scanner-v2.0.0-linux_amd64.duckdb_extension.gz"
+      "release_url": "https://github.com/muidea/duckdb-mysql/releases/download/v2.0.0-43f45ad861/mysql_scanner-v2.0.0-linux_amd64.duckdb_extension.gz"
     },
     "oracle": {
       "repo": "muidea/oracle_scanner",
       "branch": "2.0.0",
       "path": "v2.0.0/linux_amd64/oracle_scanner.duckdb_extension",
-      "sha256": "3aaedaa9050cc8e7a408285896790ac19d4b569442230cfccc0dd06194257c27",
-      "version": "v2.0.0-aa9d69e0bb",
-      "release_url": "https://github.com/muidea/oracle_scanner/releases/download/v2.0.0-aa9d69e0bb/oracle_scanner-v2.0.0-linux_amd64.duckdb_extension.gz"
+      "sha256": "4d5b3dc20a43cad18f6b34971e1e49a5ee1e0ff7f16ea5441702859650ac38f4",
+      "version": "v2.0.0-cd1a05e4c3",
+      "release_url": "https://github.com/muidea/oracle_scanner/releases/download/v2.0.0-cd1a05e4c3/oracle_scanner-v2.0.0-linux_amd64.duckdb_extension.gz"
     },
     "sqlserver": {
       "repo": "muidea/sqlserver_scanner",
       "branch": "2.0.0",
       "path": "v2.0.0/linux_amd64/sqlserver_scanner.duckdb_extension",
-      "sha256": "5f45aefd4ccb0ada84af79bf4694362a70314c97c42721a588c30cfa4f01435c",
-      "version": "v2.0.0-ec9fcdd2cd",
-      "release_url": "https://github.com/muidea/sqlserver_scanner/releases/download/v2.0.0-ec9fcdd2cd/sqlserver_scanner-v2.0.0-linux_amd64.duckdb_extension.gz"
+      "sha256": "715ff49faaffcf766ef8ea8b39ee1b5bccf6e68d90e3f2a054c1433c6c8a70ff",
+      "version": "v2.0.0-feb9178ec9",
+      "release_url": "https://github.com/muidea/sqlserver_scanner/releases/download/v2.0.0-feb9178ec9/sqlserver_scanner-v2.0.0-linux_amd64.duckdb_extension.gz"
     },
     "odbc_catalog": {
       "repo": "muidea/odbc_catalog_scanner",
       "branch": "2.0.0",
       "path": "v2.0.0/linux_amd64/odbc_catalog_scanner.duckdb_extension",
-      "sha256": "2def35322c72bab1883a2f28c09469070982823c9800abd0bbb852857c960ac2",
-      "version": "v2.0.0-50cf042f79",
-      "release_url": "https://github.com/muidea/odbc_catalog_scanner/releases/download/v2.0.0-50cf042f79/odbc_catalog_scanner-v2.0.0-linux_amd64.duckdb_extension.gz"
+      "sha256": "8d2990cb47dde1f38ece6b3feae59721b88ef1c28dcbe24c71b2c0421bbfaae9",
+      "version": "v2.0.0-2547345647",
+      "release_url": "https://github.com/muidea/odbc_catalog_scanner/releases/download/v2.0.0-2547345647/odbc_catalog_scanner-v2.0.0-linux_amd64.duckdb_extension.gz"
     },
     "pg_adapter": {
       "repo": "muidea/pg_adapter",
       "branch": "2.0.0",
       "path": "v2.0.0/linux_amd64/pg_adapter.duckdb_extension",
-      "sha256": "f88a03b9dcafd03ae96b78e25343a9d1ee27e0d0ccc5c2f983eb2a66cec97a06",
-      "version": "v2.0.0-cdfa1ec2e2",
-      "release_url": "https://github.com/muidea/pg_adapter/releases/download/v2.0.0-cdfa1ec2e2/pg_adapter-v2.0.0-linux_amd64.duckdb_extension.gz"
+      "sha256": "d5525c35a7f928209b72be950f73a9edbacdeff12445838ab37e60096a572ce1",
+      "version": "v2.0.0-bf79ed209e",
+      "release_url": "https://github.com/muidea/pg_adapter/releases/download/v2.0.0-bf79ed209e/pg_adapter-v2.0.0-linux_amd64.duckdb_extension.gz"
     }
   }
 }

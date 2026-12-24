@@ -1149,6 +1149,69 @@ class RuntimeLockAndWorkflowTests(unittest.TestCase):
             'verify.yml must run make node-check',
         )
 
+    def test_stage_vendor_prune_preserves_oracle_libociei_and_prunes_db2_bloat(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            oracle_dir = Path(tmp) / 'oracle'
+            oracle_dir.mkdir()
+            keep_oracle = ('libsqora.so.23.1', 'libociei.so')
+            drop_oracle = (
+                'ojdbc11.jar',
+                'ucp11.jar',
+                'xstreams.jar',
+                'libocijdbc23.so',
+                'libocci.so.23.1',
+                'adrci',
+                'genezi',
+                'uidrvci',
+                'odbc_update_ini.sh',
+                'BASIC_LICENSE',
+                'ODBC_README',
+                'ODBC_THIRD_PARTY_LICENSES',
+            )
+            for name in (*keep_oracle, *drop_oracle):
+                (oracle_dir / name).write_bytes(b'x')
+            STAGE.prune_vendor_tree('oracle', oracle_dir)
+            for name in keep_oracle:
+                self.assertTrue((oracle_dir / name).is_file(), name)
+            for name in drop_oracle:
+                self.assertFalse((oracle_dir / name).exists(), name)
+
+            db2_dir = Path(tmp) / 'clidriver'
+            for rel in ('lib/libdb2.so', 'include/sqlcli.h', 'license/en.txt', 'bin/db2cli'):
+                target = db2_dir / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b'x')
+            STAGE.prune_vendor_tree('db2', db2_dir)
+            self.assertTrue((db2_dir / 'lib/libdb2.so').is_file())
+            for subdir in ('include', 'license', 'bin'):
+                self.assertFalse((db2_dir / subdir).exists(), subdir)
+
+    def test_strip_elf_artifacts_preserves_duckdb_footer_and_archives_symbols(self):
+        strip_mod = load_module('strip_elf_artifacts', 'scripts/strip-elf-artifacts.py')
+        sample_elf = next((Path(p) for p in ('/usr/bin/env', '/bin/true') if Path(p).is_file()), None)
+        self.assertIsNotNone(sample_elf)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            src_ext = tmp_dir / 'sample.duckdb_extension'
+            dst_ext = tmp_dir / 'stripped.duckdb_extension'
+            sym_dir = tmp_dir / 'symbols'
+            sym_dir.mkdir()
+            footer = b'\x00' * 32 + b'duckdb_signature' + b'tail-534'
+            src_ext.write_bytes(sample_elf.read_bytes() + footer)
+            _, _, build_id, footer_len = strip_mod.strip_one(src_ext, dst_ext, sym_dir)
+            self.assertEqual(footer_len, len(footer))
+            self.assertTrue(dst_ext.read_bytes().endswith(footer))
+            if build_id:
+                debug_file = sym_dir / '.build-id' / build_id[:2] / f'{build_id[2:]}.debug'
+                self.assertTrue(debug_file.is_file(), debug_file)
+                self.assertIn(build_id, (sym_dir / 'symbols.manifest').read_text(encoding='utf-8'))
+
+            src_bin = tmp_dir / 'svc'
+            dst_bin = tmp_dir / 'svc.stripped'
+            src_bin.write_bytes(sample_elf.read_bytes())
+            BUILD_IMAGES.strip_binary(src_bin, dst_bin, sym_dir)
+            self.assertTrue(dst_bin.is_file())
+
 
 if __name__ == '__main__':
     unittest.main()

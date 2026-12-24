@@ -175,7 +175,7 @@ def configuration(directory, combined, extensions):
         (directory / 'mqtt.toml').write_text('[mqtt.core]\nenabled=true\nlistener="127.0.0.1:0"\nmax_connections=4\nmax_sessions=8\n[mqtt.security]\nanonymous_access=true\n')
     host += '[fedengine]\nconfig_file="fedengine.toml"\n'
     (directory / 'host.toml').write_text(host)
-    text = '\n'.join(line for line in (smoke.ROOT / 'config/fedengine/combined.toml').read_text().splitlines() if not line.lstrip().startswith('#'))
+    text = 'write_enabled = true\n' + '\n'.join(line for line in (smoke.ROOT / 'config/fedengine/combined.toml').read_text().splitlines() if not line.lstrip().startswith('#'))
     text = text.replace('magicdatahub-combined', app).replace('127.0.0.1:25432', '127.0.0.1:0').replace('127.0.0.1:25433', '127.0.0.1:0')
     text = text.replace('../../var/combined/', 'state/').replace('allow_cross_database = false', 'allow_cross_database = true')
     text = text.replace('install_extensions = false', 'install_extensions = false\nextension_directory = ' + json.dumps(str(extensions)))

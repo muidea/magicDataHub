@@ -441,6 +441,41 @@ def _stage_from_tarball(vendor: str, tarball: Path, extract_target: Path) -> str
     return f'tarball:{actual_sha}'
 
 
+ORACLE_PRUNE_PATTERNS = (
+    'ojdbc*.jar',
+    'ucp*.jar',
+    'xstreams.jar',
+    'libocijdbc*.so*',
+    'libtfojdbc*.so*',
+    'libocci.so*',
+    'adrci',
+    'genezi',
+    'uidrvci',
+    'odbc_update_ini.sh',
+    '*_LICENSE',
+    '*_README',
+    'ODBC_THIRD_PARTY_LICENSES',
+)
+DB2_PRUNE_DIRS = ('include', 'license', 'bin')
+
+
+def prune_vendor_tree(vendor: str, extract_target: Path) -> None:
+    """Remove non-runtime driver files while preserving libociei.so (Oracle ZHS16GBK)."""
+    if vendor == 'oracle':
+        for pattern in ORACLE_PRUNE_PATTERNS:
+            for item in extract_target.glob(pattern):
+                # Explicitly keep libociei.so for legacy non-Unicode charsets (e.g. ZHS16GBK).
+                if item.name == 'libociei.so':
+                    continue
+                if item.is_file() or item.is_symlink():
+                    item.unlink()
+    elif vendor == 'db2':
+        for subdir in DB2_PRUNE_DIRS:
+            target = extract_target / subdir
+            if target.is_dir() and not target.is_symlink():
+                shutil.rmtree(target)
+
+
 def verify_required_files(vendor: str, dest_dir: Path) -> None:
     for rel in VENDOR_SPECS[vendor]['required_files']:
         path = dest_dir / rel
@@ -485,6 +520,7 @@ def stage_vendor(
             else:
                 provenance = _stage_from_image(vendor, extract_target)
 
+    prune_vendor_tree(vendor, extract_target)
     verify_required_files(vendor, dest_dir)
     return provenance
 
