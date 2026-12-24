@@ -12,7 +12,7 @@
   - `modorch-mqtt`：`https://github.com/muidea/modorch-mqtt` @ `0f563c062541493fc20ed5e60ee419b46893b7f5`（`v0.1.1`）
   - `modorch-fedengine`：`https://github.com/muidea/modorch-fedengine` @ `3a596430141749466dabcecdb5f9c67ae85f3f3b`（`v0.1.1`）
 - **已锁定的 6 个定制 DuckDB v2.0.0 扩展**（见 [sources.json](../scripts/acceptance/sources.json)）：`postgres`（`v2.0.0-3874027e8e`）、`mysql`（`v2.0.0-43f45ad861`）、`oracle`（`v2.0.0-cd1a05e4c3`）、`sqlserver`（`v2.0.0-feb9178ec9`）、`odbc_catalog`（`v2.0.0-2547345647`）、`pg_adapter`（`v2.0.0-bf79ed209e`）。
-- **主要交付内容**：`native-runtime.json` 中 `oauth-issuer` 由 `defaultFrom` 收口为平台权威只读注入 `valueFrom: "platformContext.oauthIssuer"` 并通过 `verify-magicplatform-bundle.sh` 锁死断言；吸收 FQE 9.00.00.00 更新（`modorch-fedengine` 升级至 `3a596430`）、全量刷新 6 个定制 DuckDB v2.0.0 扩展、新增 `scripts/strip-elf-artifacts.py` 与 vendor driver 裁剪优化镜像体积；同步刷新 `magicDataHub-0.3.8-magicplatform-bundle.zip`。
+- **主要交付内容**：`native-runtime.json` 中 `oauth-issuer` 由 `defaultFrom` 收口为平台权威只读注入 `valueFrom: "platformContext.oauthIssuer"` 并通过 `verify-magicplatform-bundle.sh` 锁死断言；吸收 FQE 9.00.00.00 更新（`modorch-fedengine` 升级至 `3a596430`）、全量刷新 6 个定制 DuckDB v2.0.0 扩展、新增 `scripts/strip-elf-artifacts.py` 与 vendor driver 裁剪优化镜像体积；`Plan::load_with_platform` 接入 `FedEngineConfig::apply_write_enabled_env()`（默认只读，支持 `FEDENGINE_WRITE_ENABLED`/`FQE_WRITE_ENABLED` 覆盖）并在 Compose 与 `native-runtime.json` 透出默认关闭的可选开关 `fedengine-write-enabled`；修复扩展发布模板 `debug-symbols.tar.gz` 重复归档问题（非递归且确定性 `mtime=0`）；同步刷新 `magicDataHub-0.3.8-magicplatform-bundle.zip`。
 
 ### 已发布的 `v0.3.7` 基线（MQTT 指标修复 + `--magic-*` 嵌入态融合 + 移除独立打开提示）
 
